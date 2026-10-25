@@ -1,0 +1,34 @@
+{
+  "theme": "base",
+  "layout": "elk",
+  "elk": {
+    "mergeEdges": false,
+    "nodePlacementStrategy": "NETWORK_SIMPLEX",
+    "cycleBreakingStrategy": "MODEL_ORDER",
+    "forceNodeModelOrder": true,
+    "considerModelOrder": "NODES_AND_EDGES"
+  },
+  "htmlLabels": false,
+  "markdownAutoWrap": false,
+  "fontFamily": "Arial",
+  "maxEdges": 500,
+  "maxTextSize": 50000,
+  "flowchart": {
+    "useMaxWidth": false,
+    "nodeSpacing": 36,
+    "rankSpacing": 70,
+    "curve": "linear",
+    "padding": 18,
+    "wrappingWidth": 320
+  },
+  "themeVariables": {
+    "fontFamily": "Arial",
+    "fontSize": "22px",
+    "primaryTextColor": "#0f172a",
+    "lineColor": "#64748b",
+    "edgeLabelBackground": "#e2e8f0",
+    "clusterBkg": "#f8fafc",
+    "clusterBorder": "#94a3b8",
+    "background": "#0b1220"
+  }
+}

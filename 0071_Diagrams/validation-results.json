@@ -1,0 +1,187 @@
+{
+  "checks": {
+    "bSourceState": {
+      "passed": true,
+      "detail": {
+        "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+        "workingTree": "clean"
+      }
+    },
+    "fSourceState": {
+      "passed": true,
+      "detail": {
+        "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+        "workingTree": "clean"
+      }
+    },
+    "sourcePathsAndHashes": {
+      "passed": true,
+      "detail": {
+        "applicationFiles": 100,
+        "testSourcesReadOnly": 11,
+        "mismatches": []
+      }
+    },
+    "pinnedMemberReferences": {
+      "passed": true,
+      "detail": {
+        "referenceOccurrences": 397,
+        "uniqueSourceAnchors": 219,
+        "invalid": []
+      }
+    },
+    "identicalEmbeddedMaster": {
+      "passed": true,
+      "detail": {
+        "sha256": "b6707dcf059c8241c82f735ec8e1bac5a157c0c7b63163aa4c2f1cc5cc99c831",
+        "byteComparison": true
+      }
+    },
+    "mermaidBudget": {
+      "passed": true,
+      "detail": {
+        "sourceCharacters": 40798,
+        "semanticEdges": 464,
+        "invisibleLayoutConstraints": 16,
+        "totalEdges": 480,
+        "defaultLimits": {
+          "maxEdges": 500,
+          "maxTextSize": 50000
+        }
+      }
+    },
+    "portableMermaidSource": {
+      "passed": true,
+      "detail": null
+    },
+    "declaredNodes": {
+      "passed": true,
+      "detail": 239
+    },
+    "edgeEndpoints": {
+      "passed": true,
+      "detail": 464
+    },
+    "oneConnectedMaster": {
+      "passed": true,
+      "detail": 239
+    },
+    "allDecisionExitsExplicit": {
+      "passed": true,
+      "detail": {
+        "decisions": 138,
+        "invalid": []
+      }
+    },
+    "completeTraceAndExitMatrix": {
+      "passed": true,
+      "detail": null
+    },
+    "sourceCheckpointDispositions": {
+      "passed": true,
+      "detail": {
+        "mapped": 522,
+        "inactive compatibility code": 49,
+        "environmental boundary": 46,
+        "retired entry implementation": 46,
+        "outside purchase boundary": 120,
+        "authentication boundary": 64,
+        "presentation boundary": 4
+      }
+    },
+    "syntheticArithmetic": {
+      "passed": true,
+      "detail": null
+    },
+    "lightGeometry": {
+      "passed": true,
+      "detail": {
+        "viewBox": "4 4 7319.130859375 55099.98828125",
+        "nodes": 239,
+        "edgeLabels": 422,
+        "peakHorizontalNodeBand": 4,
+        "nodeOverlaps": 0,
+        "edgeLabelNodeOverlaps": 0,
+        "edgeLabelOverlaps": 0,
+        "outsideViewBox": 0,
+        "panelsInNumberOrder": true
+      }
+    },
+    "lightNativeVector": {
+      "passed": true,
+      "detail": {
+        "nativeTextElements": 677,
+        "foreignObjects": 0,
+        "embeddedRasterImages": 0,
+        "externalAssets": []
+      }
+    },
+    "darkGeometry": {
+      "passed": true,
+      "detail": {
+        "viewBox": "4 4 7319.130859375 55099.98828125",
+        "nodes": 239,
+        "edgeLabels": 422,
+        "peakHorizontalNodeBand": 4,
+        "nodeOverlaps": 0,
+        "edgeLabelNodeOverlaps": 0,
+        "edgeLabelOverlaps": 0,
+        "outsideViewBox": 0,
+        "panelsInNumberOrder": true
+      }
+    },
+    "darkNativeVector": {
+      "passed": true,
+      "detail": {
+        "nativeTextElements": 677,
+        "foreignObjects": 0,
+        "embeddedRasterImages": 0,
+        "externalAssets": []
+      }
+    },
+    "relativeLinksAndAnchors": {
+      "passed": true,
+      "detail": {
+        "references": 2313,
+        "broken": []
+      }
+    },
+    "publishedPrivacyScan": {
+      "passed": true,
+      "detail": []
+    }
+  },
+  "failed": [],
+  "counts": {
+    "nodes": 239,
+    "semanticConnections": 464,
+    "decisions": 138,
+    "panels": 16,
+    "sourceCheckpoints": 851
+  },
+  "geometry": {
+    "light": {
+      "viewBox": "4 4 7319.130859375 55099.98828125",
+      "nodes": 239,
+      "edgeLabels": 422,
+      "peakHorizontalNodeBand": 4,
+      "nodeOverlaps": 0,
+      "edgeLabelNodeOverlaps": 0,
+      "edgeLabelOverlaps": 0,
+      "outsideViewBox": 0,
+      "panelsInNumberOrder": true
+    },
+    "dark": {
+      "viewBox": "4 4 7319.130859375 55099.98828125",
+      "nodes": 239,
+      "edgeLabels": 422,
+      "peakHorizontalNodeBand": 4,
+      "nodeOverlaps": 0,
+      "edgeLabelNodeOverlaps": 0,
+      "edgeLabelOverlaps": 0,
+      "outsideViewBox": 0,
+      "panelsInNumberOrder": true
+    }
+  },
+  "scope": "Documentation validation only; no application tests, purchases, workers, provider replay or mail sends."
+}

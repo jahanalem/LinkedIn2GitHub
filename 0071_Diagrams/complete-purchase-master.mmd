@@ -1,0 +1,1103 @@
+flowchart TD
+  accTitle: Complete source-traceable LiliShop purchase flow
+  accDescr: Two distinct products through retained checkout, signed payment verification, per-line inventory, invoice, mail and audited recovery.
+  subgraph S16["16 Retired and unwired code not current purchase alternatives"]
+    direction TB
+    OLD_010(["`OLD_010 Retired order and basket
+payment POST return 409`"])
+    OLD_020["`OLD_020 Dormant legacy reservation
+helper`"]
+    OLD_030{{"`OLD_030 Dormant legacy sale helper
+evidence valid?`"}}
+    OLD_040{{"`OLD_040 Legacy line has usable
+unowned Active hold?`"}}
+    OLD_050{{"`OLD_050 Legacy hold remainder or
+more lines?`"}}
+    OLD_060["`OLD_060 Inactive SendGrid-first
+fallback body`"]
+    OLD_070{{"`OLD_070 Inactive primary SendGrid
+successful?`"}}
+    OLD_080{{"`OLD_080 Inactive SMTP fallback
+successful?`"}}
+    OLD_090["`OLD_090 Unselected durable
+SendGrid transport`"]
+  end
+  subgraph S15["15 Shared stock and reachable legacy maintenance"]
+    direction TB
+    CO_010["`CO_010 Another purchase competes
+for the same stock`"]
+    LG_010{{"`LG_010 Manual stock adjustment
+allowed and valid?`"}}
+    LG_020[("`LG_020 COMMIT adjustment and
+ledger together`")]
+    LG_030["`LG_030 Sweep only expired legacy
+reservations`"]
+    LG_040{{"`LG_040 Locked reloaded legacy hold
+still releasable?`"}}
+    LG_050[("`LG_050 COMMIT legacy release and
+final hold status`")]
+    LG_060{{"`LG_060 Historical paid order
+missing invoice?`"}}
+    LG_070{{"`LG_070 Legacy invoice exists or
+saved money valid?`"}}
+    LG_080{{"`LG_080 Legacy invoice transaction
+wins or races?`"}}
+    LG_090[("`LG_090 Legacy new invoice COMMIT
+then enqueue email`")]
+    LG_100{{"`LG_100 Legacy mail invoice exists
+and is not flow1?`"}}
+    GN_010["`GN_010 Current IEmailService
+binding is SMTP`"]
+    GN_020{{"`GN_020 General SMTP call returns
+success?`"}}
+  end
+  subgraph S14["14 Authorized operations and audited recovery"]
+    direction TB
+    OP_010{{"`OP_010 SuperAdmin queue and
+recovery authority?`"}}
+    OP_020{{"`OP_020 Queue detail and page
+request valid?`"}}
+    OP_030{{"`OP_030 Retry has reason evidence
+revision and allowed state?`"}}
+    OP_040{"`OP_040 Email retry or processing
+retry?`"}
+    OP_050[("`OP_050 COMMIT audited new bounded
+retry cycle`")]
+    OP_060{{"`OP_060 Worker control reason
+revision and admission valid?`"}}
+    OP_070[("`OP_070 COMMIT worker control and
+audit`")]
+    OP_080{{"`OP_080 Checkout control API reason
+and revision valid?`"}}
+    OP_090[("`OP_090 COMMIT checkout control and
+audit`")]
+    OP_100(["`OP_100 Reject operation and reload
+current evidence`"])
+    OP_110["`OP_110 Read-only admin invoice
+list detail and PDF`"]
+    OP_120["`OP_120 Read local checkout audit
+evidence`"]
+    HG_010{{"`HG_010 Framework automatic retry
+still permitted?`"}}
+    HG_020(["`HG_020 Framework job Failed after
+retry budget`"])
+    HG_030{{"`HG_030 Dashboard authorization
+permits operator?`"}}
+    HG_040(["`HG_040 Dashboard access denied`"])
+    OP_025{{"`OP_025 Operator selects a retry?`"}}
+    OP_026{{"`OP_026 Operator selects worker
+toggle?`"}}
+    OP_027{{"`OP_027 Operator selects checkout
+control or audit API?`"}}
+  end
+  subgraph S13["13 Customer status basket cleanup and independent invoice access"]
+    direction TB
+    SU_010{{"`SU_010 Verified status matches
+retained checkout?`"}}
+    SU_015{{"`SU_015 Current basket exactly
+matches paid input?`"}}
+    SU_017{{"`SU_017 Paid basket DELETE
+completed?`"}}
+    SU_018[("`SU_018 Remove only the same
+retained identity`")]
+    SU_020{{"`SU_020 Status route has a checkout
+query ID?`"}}
+    SU_030{{"`SU_030 GET saved checkout belongs
+to caller?`"}}
+    SU_040{"`SU_040 Server PaymentVerified with
+order ID?`"}
+    SU_050["`SU_050 Refresh processing progress
+every second`"]
+    SU_055{{"`SU_055 Progress terminal or
+refresh bound reached?`"}}
+    SU_060["`SU_060 Render server facts and
+manual Check again`"]
+    SU_070{{"`SU_070 Authenticated order owner
+may read?`"}}
+    SU_080{{"`SU_080 Invoice exists and buyer
+email matches?`"}}
+    SU_090{{"`SU_090 PDF rendering succeeds?`"}}
+    SU_100["`SU_100 Download freshly rendered
+PDF bytes`"]
+    SU_110(["`SU_110 Access unavailable or no
+invoice yet`"])
+  end
+  subgraph S12["12 Durable invoice mail preparation sending and uncertainty"]
+    direction TB
+    MA_010{{"`MA_010 Mail environment worker and
+cutover allow work?`"}}
+    MA_020["`MA_020 Classify abandoned or
+exhausted mail`"]
+    MA_030{{"`MA_030 Eligible due mail below
+eight cycle claims?`"}}
+    DB_130[("`DB_130 COMMIT M1 Preparing claim`")]
+    MA_040["`MA_040 Prepare PDF and message
+outside SQL`"]
+    MA_045{{"`MA_045 Buyer and requested
+language resolve?`"}}
+    MA_050{{"`MA_050 Preparation completed?`"}}
+    MA_060{{"`MA_060 BEGIN M2 gates token and
+invoice agree?`"}}
+    DB_140[("`DB_140 COMMIT M2 Sending before
+SMTP`")]
+    MAIL_010{{"`MAIL_010 SMTP configuration and
+recipient valid?`"}}
+    MAIL_020{{"`MAIL_020 Canceled before transport
+handoff?`"}}
+    MAIL_030["`MAIL_030 Await SMTP with 60-second
+deadline`"]
+    MAIL_040{"`MAIL_040 SMTP accepted rejected or
+uncertain?`"}
+    MA_070{{"`MA_070 BEGIN M3 expected state
+token and lease owned?`"}}
+    MA_080{"`MA_080 Known result Accepted
+Rejected or Unknown?`"}
+    DB_150["`DB_150 COMMIT M3 Accepted once`"]
+    MA_090{{"`MA_090 Eight mail cycle claims
+reached?`"}}
+    MA_100(["`MA_100 Mail waits for due lease or
+configuration`"])
+    MA_110(["`MA_110 COMMIT UnknownDelivery no
+auto-resend`"])
+    MA_120(["`MA_120 COMMIT mail ReviewRequired`"])
+    MA_130(["`MA_130 Late result cannot
+overwrite durable state`"])
+    MAIL_050["`MAIL_050 Inbox placement not
+observed by application`"]
+  end
+  subgraph S11["11 Atomic invoice email intent and processing completion"]
+    direction TB
+    IV_010["`IV_010 F3 invoice step in owned
+SQL transaction`"]
+    IV_020{{"`IV_020 Transaction token and all
+lines valid?`"}}
+    IV_030{"`IV_030 Invoice for this order
+exists?`"}
+    IV_040{{"`IV_040 Existing invoice snapshot
+agrees?`"}}
+    IV_050{{"`IV_050 Invoice number series row
+exists?`"}}
+    DB_110[("`DB_110 F3 build and save invoice
+snapshot`")]
+    IV_060{{"`IV_060 Unique email instruction
+exists?`"}}
+    IV_070{{"`IV_070 Final invoice-step lease
+still owned?`"}}
+    DB_120[("`DB_120 COMMIT F3 invoice intent
+and Complete`")]
+    IV_080["`IV_080 Invoice available
+independently of email`"]
+  end
+  subgraph S10["10 Fenced fulfillment and concrete two-line checkpoints"]
+    direction TB
+    FU_010["`FU_010 Run FulfillmentMaintenance`"]
+    FU_020{{"`FU_020 Processing environment and
+worker enabled?`"}}
+    DB_080[("`DB_080 COMMIT missing execution
+initialization`")]
+    FU_030{{"`FU_030 BEGIN F1 due execution
+below eight cycle claims?`"}}
+    DB_090[("`DB_090 COMMIT F1 execution claim`")]
+    FU_040{{"`FU_040 BEGIN F2 worker and token
+still owned?`"}}
+    FU_050{{"`FU_050 Verified payment and
+purchase evidence agrees?`"}}
+    FU_060{{"`FU_060 Each order line has a
+completion marker?`"}}
+    FU_065{{"`FU_065 Marker hold and two ledger
+effects agree?`"}}
+    FU_070{"`FU_070 Any uncompleted saved line
+remains?`"}
+    FU_075{{"`FU_075 Inventory stage has no
+premature invoice?`"}}
+    FU_080{{"`FU_080 Stock counters and
+conditional deduction valid?`"}}
+    DB_100[("`DB_100 F2 write one line effect
+bundle`")]
+    FU_090{{"`FU_090 Final line lease remains
+owned?`"}}
+    FU_100{"`FU_100 This was the last missing
+line?`"}
+    EX_010[("`EX_010 COMMIT checkpoint A done B
+pending`")]
+    EX_020[("`EX_020 COMMIT checkpoint A and B
+done`")]
+    FU_110{{"`FU_110 Another step allowed in
+this claim loop?`"}}
+    FU_120{{"`FU_120 Failure is contradiction or
+cycle exhausted?`"}}
+    FU_130(["`FU_130 Processing waits for due
+lease or configuration`"])
+    FU_140(["`FU_140 Paid processing requires
+review`"])
+  end
+  subgraph S09["09 Quote expiry cancellation and preparation recovery"]
+    direction TB
+    RC_010["`RC_010 Maintenance selects expired
+checkout holds`"]
+    RC_020{{"`RC_020 Expiry or owner
+cancellation may release?`"}}
+    RC_030{{"`RC_030 Each unverified Active hold
+counter sufficient?`"}}
+    RC_040[("`RC_040 COMMIT local release and
+stopped state`")]
+    RC_050{{"`RC_050 Preparation recovery
+candidate within limits?`"}}
+    RC_060(["`RC_060 Recoverable environmental
+interruption`"])
+    ID_060{{"`ID_060 Cancel has a known server
+identity?`"}}
+    RC_070(["`RC_070 Saved outcome returned
+without releasing verified money`"])
+  end
+  subgraph S08["08 Bounded receipt processing and atomic financial verification"]
+    direction TB
+    IN_010["`IN_010 Run CheckoutMaintenance
+receipt loop`"]
+    IN_020{{"`IN_020 BEGIN T8 eligible due
+receipt exists?`"}}
+    IN_030[("`IN_030 COMMIT T8 two-minute fenced
+claim`")]
+    IN_040{{"`IN_040 BEGIN T9 still owns this
+receipt?`"}}
+    IN_050{{"`IN_050 Supported success or
+failure event type?`"}}
+    IN_060{{"`IN_060 Payment facts present and
+parseable?`"}}
+    IN_070{{"`IN_070 Saved attempt named by
+metadata exists?`"}}
+    IN_080{{"`IN_080 Bound provider financial
+facts agree?`"}}
+    IN_090{"`IN_090 Attempt already financially
+verified?`"}
+    IN_100{{"`IN_100 Repeated success evidence
+consistent?`"}}
+    IN_110{"`IN_110 Unverified receipt is
+success?`"}
+    IN_120{{"`IN_120 Ready unexpired purchase
+and holds agree?`"}}
+    IN_125{{"`IN_125 Saved order still Pending?`"}}
+    DB_050[("`DB_050 T9 write payment proof and
+handoff`")]
+    IN_130["`IN_130 Record review observation
+and pause`"]
+    IN_140{{"`IN_140 Final receipt token and
+time still owned?`"}}
+    DB_060[("`DB_060 COMMIT T9 financial result
+or observation`")]
+    IN_150{{"`IN_150 New verified handoff needs
+wake-up?`"}}
+    IN_160{{"`IN_160 BEGIN T10 acknowledgement
+still owned?`"}}
+    DB_070[("`DB_070 COMMIT T10 Completed
+Ignored or Review`")]
+    IN_170{{"`IN_170 Invocation has more receipt
+budget?`"}}
+    IN_180["`IN_180 ROLLBACK T9 or T10 on
+exception`"]
+    IN_190{{"`IN_190 Failure recording still
+owns live token?`"}}
+    IN_200{{"`IN_200 Eight receipt claims
+exhausted?`"}}
+    IN_210(["`IN_210 Receipt waits for due time
+or lease expiry`"])
+    IN_220(["`IN_220 Receipt quarantined for
+operational review`"])
+    IN_230(["`IN_230 Stale worker has no
+authority to commit`"])
+  end
+  subgraph S07["07 Signed intake and durable HTTP acknowledgement"]
+    direction TB
+    RX_010{{"`RX_010 Raw webhook request
+admissible?`"}}
+    RX_020{{"`RX_020 Webhook secret and expected
+account configured?`"}}
+    RX_030{{"`RX_030 Signature payload and event
+identity valid?`"}}
+    RX_040{{"`RX_040 Account mode and SDK API
+version agree?`"}}
+    RX_050{"`RX_050 BEGIN T7 same account and
+event ID exists?`"}
+    RX_060{{"`RX_060 Existing raw payload hash
+identical?`"}}
+    RX_070[("`RX_070 Store Pending minimal
+receipt`")]
+    RX_075["`RX_075 Store Review and pause
+starts`"]
+    RX_080[("`RX_080 COMMIT T7 receipt before
+HTTP 2xx`")]
+    RX_090{{"`RX_090 Fresh eligible receipt
+needs wake-up?`"}}
+    RX_100["`RX_100 HTTP 200 stored or
+deduplicated`"]
+    RX_110(["`RX_110 HTTP 400 or framework 413`"])
+    RX_120(["`RX_120 HTTP 503 no durable
+acknowledgement`"])
+  end
+  subgraph S06["06 Confirmation authority card SCA and browser status"]
+    direction TB
+    FE_200{"`FE_200 Prepared response is Ready?`"}
+    CF_010{{"`CF_010 BEGIN T5 confirmation ready
+and bound?`"}}
+    CF_020["`CF_020 COMMIT T5 then retrieve
+original intent`"]
+    CF_030{{"`CF_030 BEGIN T6 context and facts
+still agree?`"}}
+    CF_040{{"`CF_040 Ready and Bound still valid
+after retrieval?`"}}
+    CF_050{{"`CF_050 Original intent already
+processing or succeeded?`"}}
+    CF_060{{"`CF_060 Confirmable status with
+nonblank secret?`"}}
+    FE_210["`FE_210 Await
+stripe.confirmCardPayment`"]
+    PAY_100{"`PAY_100 Provider requires SCA or
+another next action?`"}
+    PAY_110{"`PAY_110 Authentication completed
+successfully?`"}
+    PAY_120["`PAY_120 Provider payment outcome`"]
+    FE_220{{"`FE_220 SDK returned an error or
+uncertain exception?`"}}
+    FE_230{{"`FE_230 Browser result succeeded or
+processing?`"}}
+    FE_240["`FE_240 Poll server status every
+two seconds`"]
+    FE_250{{"`FE_250 Saved server status
+terminal?`"}}
+    FE_255(["`FE_255 Waiting window ended or
+status unavailable`"])
+    FE_260(["`FE_260 Unpaid stopped or
+operational review`"])
+  end
+  subgraph S05["05 Leased external preparation and atomic reservation"]
+    direction TB
+    PR_010["`PR_010 BEGIN T2 prepare saved
+checkout`"]
+    PR_020{{"`PR_020 Preparing or unresolved
+first create?`"}}
+    PR_030{{"`PR_030 Another two-minute lease
+still active?`"}}
+    PR_040{{"`PR_040 Missing provider ID past
+create deadline?`"}}
+    PR_050{{"`PR_050 Expired without identity
+recovery need?`"}}
+    PR_060[("`PR_060 COMMIT T2 provider
+operation lease`")]
+    PAY_010{"`PAY_010 Saved provider ID exists?`"}
+    PAY_015{{"`PAY_015 Scoped test account
+context matches?`"}}
+    PAY_020["`PAY_020 Create original card
+PaymentIntent`"]
+    PAY_025["`PAY_025 Retrieve the original
+PaymentIntent`"]
+    PR_070["`PR_070 Uncertain provider outcome
+retained`"]
+    PR_080{{"`PR_080 BEGIN T3 still owns
+unexpired token?`"}}
+    PR_090{{"`PR_090 Returned provider facts and
+ID agree?`"}}
+    PR_100[("`PR_100 COMMIT T3 real provider
+association`")]
+    PR_110{{"`PR_110 BEGIN T4 token still
+current?`"}}
+    PR_120{{"`PR_120 Session still Preparing and
+unexpired?`"}}
+    PR_130{{"`PR_130 Provider still unconfirmed?`"}}
+    DB_020[("`DB_020 T4 reserve A then B in
+variant order`")]
+    PR_140{{"`PR_140 Conditional reserve updated
+exactly one row?`"}}
+    PR_145{{"`PR_145 More saved purchase lines?`"}}
+    DB_030[("`DB_030 T4 create order and saved
+money`")]
+    DB_040[("`DB_040 COMMIT T4 both holds order
+and Ready`")]
+    PR_150["`PR_150 Reservation failure review
+transaction`"]
+    PR_160["`PR_160 Review and pause new starts`"]
+    PR_170["`PR_170 Return saved checkout view`"]
+  end
+  subgraph S04["04 SQL quote and stable checkout identity"]
+    direction TB
+    CK_010{{"`CK_010 Normalize request and
+address?`"}}
+    CK_020{{"`CK_020 BEGIN T1 and admit new
+starts?`"}}
+    CK_030{"`CK_030 Owner and request key
+already saved?`"}
+    CK_035{{"`CK_035 Existing normalized request
+hash agrees?`"}}
+    CK_040{{"`CK_040 Buyer exists with confirmed
+email?`"}}
+    CK_050{{"`CK_050 Quote all live tracked
+lines and delivery?`"}}
+    CK_060[("`CK_060 COMMIT T1 quote session and
+attempt`")]
+    CK_065(["`CK_065 Reject start and keep prior
+durable state`"])
+  end
+  subgraph S03["03 Owner-scoped retained request identity"]
+    direction TB
+    ID_010{{"`ID_010 Owner and saved identity
+readable?`"}}
+    ID_020{{"`ID_020 Saved fingerprint equals
+current purchase?`"}}
+    ID_030{"`ID_030 Existing saved request
+identity?`"}
+    ID_040{"`ID_040 Saved checkoutId known?`"}
+    ID_045["`ID_045 POST Start or Resume saved
+request`"]
+    ID_050(["`ID_050 Retain identity and resolve
+uncertainty`"])
+  end
+  subgraph S02["02 Authentication form and Stripe readiness"]
+    direction TB
+    FE_080{{"`FE_080 Authenticated checkout
+route?`"}}
+    FE_085["`FE_085 Sign in or renew the API
+session`"]
+    FE_090{{"`FE_090 Required address and
+delivery complete?`"}}
+    FE_095{{"`FE_095 Current account email
+confirmed?`"}}
+    API_020{{"`API_020 Test payment configuration
+admitted?`"}}
+    FE_100{{"`FE_100 Consent allows loading
+Stripe.js?`"}}
+    FE_110{{"`FE_110 Stripe global ready within
+30 seconds?`"}}
+    FE_120["`FE_120 Mount three secure card
+fields`"]
+    FE_125(["`FE_125 Payment form unavailable`"])
+    FE_130{{"`FE_130 Submit enabled and not
+already pending?`"}}
+    FE_135["`FE_135 Submit order with loading
+indicator`"]
+    FE_140(["`FE_140 Leave page or reload
+browser`"])
+    FE_127(["`FE_127 Environmental SDK mount
+exception`"])
+  end
+  subgraph S01["01 Customer selection and editable basket"]
+    direction TB
+    FE_010(["`FE_010 Select products A and B`"])
+    FE_020{{"`FE_020 Options resolve to an
+active variant?`"}}
+    FE_025{{"`FE_025 Product-only fallback
+allowed?`"}}
+    FE_030{{"`FE_030 Remaining quantity greater
+than zero?`"}}
+    FE_040["`FE_040 Add or change a
+product-variant line`"]
+    FE_050{{"`FE_050 Quantity update removes the
+last line?`"}}
+    FE_055["`FE_055 DELETE basket request`"]
+    API_010{{"`API_010 Basket DTO and current
+stock valid?`"}}
+    DB_010{{"`DB_010 Redis write and readback
+succeed?`"}}
+    FE_060["`FE_060 Accept server basket and
+totals`"]
+    FE_065["`FE_065 Restore pre-change browser
+basket`"]
+    FE_070["`FE_070 Continue shopping or
+proceed to checkout`"]
+    FE_075(["`FE_075 Selection stays blocked
+until corrected`"])
+  end
+  %% Solid arrows are control flow. Dotted arrows are asynchronous triggers.
+  %% Dotted lines without arrows are persisted/shared association or inactive-code reference.
+  FE_010 --> FE_020
+  FE_020 -->|"yes"| FE_030
+  FE_020 -->|"no"| FE_025
+  FE_025 -->|"yes"| FE_040
+  FE_025 -->|"no"| FE_075
+  FE_030 -->|"yes"| FE_040
+  FE_030 -->|"no"| FE_075
+  FE_075 -.->|"customer edits or reloads"| FE_010
+  FE_040 --> FE_050
+  FE_050 -->|"last line removed"| FE_055
+  FE_050 -->|"add or other edit"| API_010
+  FE_055 -->|"method also POSTs"| API_010
+  API_010 -->|"valid"| DB_010
+  API_010 -->|"invalid or stock rejection"| FE_065
+  DB_010 -->|"saved and read back"| FE_060
+  DB_010 -->|"false null or I/O error"| FE_065
+  FE_060 --> FE_070
+  FE_065 --> FE_070
+  FE_070 -->|"select next product"| FE_010
+  FE_070 -->|"edit another line"| FE_040
+  FE_010 -->|"missing route or product fetch
+error"| FE_075
+  FE_070 -->|"proceed"| FE_080
+  FE_080 -->|"yes"| FE_090
+  FE_080 -->|"no"| FE_085
+  FE_085 -->|"normal sign-in or refresh
+succeeds"| FE_080
+  FE_085 -.->|"failed refresh waits for
+sign-in"| FE_085
+  FE_090 -->|"address and delivery valid"| FE_095
+  FE_090 -->|"missing data or no delivery
+methods"| FE_090
+  FE_095 -->|"unconfirmed or fetch failed"| FE_090
+  API_020 -->|"503"| FE_125
+  FE_100 -->|"script accepted or already
+present"| FE_110
+  FE_100 -->|"declined or absent script
+still waits"| FE_110
+  FE_110 -->|"ready"| FE_120
+  FE_110 -->|"error or timeout"| FE_125
+  FE_125 -.->|"correct and reload"| FE_090
+  FE_120 --> FE_130
+  FE_130 -->|"enabled"| FE_135
+  FE_130 -->|"edit invalid fields"| FE_130
+  FE_120 -.->|"navigation or destruction"| FE_140
+  FE_090 -.->|"eager component readiness
+request"| API_020
+  FE_090 -.->|"independent window-load
+consent"| FE_100
+  API_020 -->|"backend key available"| FE_110
+  FE_095 -->|"confirmed account reaches
+payment step"| FE_130
+  FE_135 --> ID_010
+  ID_010 -->|"readable"| ID_020
+  ID_010 -->|"auth or storage error"| ID_050
+  ID_020 -->|"same or none"| ID_030
+  ID_020 -->|"changed input"| ID_050
+  ID_040 -->|"known ID resume"| ID_045
+  ID_040 -->|"unknown ID replay start"| ID_045
+  ID_045 -->|"HTTP or response failure"| ID_050
+  ID_050 -.->|"explicit Resume saved checkout"| ID_045
+  FE_140 -.->|"reload and owner returns"| ID_010
+  ID_045 -->|"unknown server ID Start"| CK_010
+  CK_010 -->|"valid"| CK_020
+  CK_010 -->|"422"| CK_065
+  CK_020 -->|"admitted"| CK_030
+  CK_020 -->|"closed or environmental
+failure"| CK_065
+  CK_030 -->|"yes"| CK_035
+  CK_030 -->|"no"| CK_040
+  CK_035 -->|"same hash COMMIT T1"| PR_010
+  CK_035 -->|"409 conflict"| CK_065
+  CK_040 -->|"verified buyer"| CK_050
+  CK_040 -->|"403"| CK_065
+  CK_050 -->|"all quote checks pass"| CK_060
+  CK_050 -->|"422 or 409"| CK_065
+  CK_060 --> PR_010
+  CK_060 -->|"SQL save or commit fails"| CK_065
+  CK_065 -->|"safe API error"| ID_050
+  ID_045 -->|"known server ID Resume"| PR_010
+  PR_010 -->|"admission owner or SQL failure"| CK_065
+  PR_010 --> PR_020
+  PR_020 -->|"yes"| PR_030
+  PR_020 -->|"no"| PR_170
+  PR_030 -->|"yes wait for lease expiry"| PR_170
+  PR_030 -->|"no"| PR_040
+  PR_040 -->|"deadline due COMMIT review"| PR_170
+  PR_040 -->|"no"| PR_050
+  PR_050 -->|"yes COMMIT expired"| PR_170
+  PR_050 -->|"no"| PR_060
+  PR_060 --> PAY_010
+  PAY_015 -->|"test account and unknown ID"| PAY_020
+  PAY_015 -->|"test account and known ID"| PAY_025
+  PAY_015 -->|"context or network error"| PR_070
+  PAY_020 -->|"provider response"| PR_080
+  PAY_025 -->|"provider response"| PR_080
+  PAY_020 -->|"exception or lost response"| PR_070
+  PAY_025 -->|"exception"| PR_070
+  PR_070 -->|"saved observation"| PR_170
+  PR_080 -->|"owns"| PR_090
+  PR_080 -->|"stale"| PR_170
+  PR_090 -->|"all agree"| PR_100
+  PR_090 -->|"mismatch COMMIT review"| PR_160
+  PR_100 --> PR_110
+  PR_110 -->|"owns"| PR_120
+  PR_110 -->|"stale"| PR_170
+  PR_120 -->|"yes"| PR_130
+  PR_120 -->|"no COMMIT stopped view"| PR_170
+  PR_130 -->|"unconfirmed"| DB_020
+  PR_130 -->|"other status COMMIT review"| PR_160
+  DB_020 --> PR_140
+  PR_140 -->|"one row"| PR_145
+  PR_140 -->|"ROLLBACK T4"| PR_150
+  PR_145 -->|"yes next line"| DB_020
+  PR_145 -->|"no"| DB_030
+  DB_030 --> DB_040
+  DB_040 --> PR_170
+  PR_150 --> PR_170
+  PR_160 --> PR_170
+  PR_100 -->|"SQL binding failure ROLLBACK
+T3"| CK_065
+  DB_030 -->|"SQL order or snapshot failure
+ROLLBACK T4"| CK_065
+  PR_060 -->|"save failure or request abort"| CK_065
+  PR_070 -->|"failure recording unavailable"| CK_065
+  PR_170 -->|"customer receives view"| FE_200
+  FE_200 -->|"Ready and submit still active"| CF_010
+  FE_200 -->|"Preparing"| FE_240
+  FE_200 -->|"other state"| FE_250
+  CF_010 -->|"valid COMMIT T5"| CF_020
+  CF_010 -->|"not ready or not admitted"| CK_065
+  CF_020 -->|"provider returned"| CF_030
+  CF_020 -->|"external failure"| ID_050
+  CF_030 -->|"admitted and matches"| CF_040
+  CF_030 -->|"facts mismatch"| PR_160
+  CF_030 -->|"paused or unauthorized"| CK_065
+  CF_040 -->|"bound"| CF_050
+  CF_040 -->|"409"| CK_065
+  CF_050 -->|"yes response Verifying no
+secret"| FE_240
+  CF_050 -->|"no"| CF_060
+  CF_060 -->|"yes release secret"| FE_210
+  CF_060 -->|"409"| CK_065
+  FE_210 --> PAY_100
+  PAY_100 -->|"yes challenge"| PAY_110
+  PAY_100 -->|"no"| PAY_120
+  PAY_110 -->|"success"| PAY_120
+  PAY_110 -->|"failed canceled or timeout"| FE_220
+  PAY_110 -.->|"abandoned or navigated away"| FE_140
+  PAY_120 -.->|"browser callback"| FE_220
+  FE_210 -->|"thrown network or SDK
+exception"| ID_050
+  FE_220 -->|"returned error show
+notification"| FE_240
+  FE_220 -->|"no returned error"| FE_230
+  FE_220 -->|"exception"| ID_050
+  FE_230 -->|"succeeded or processing set
+pending"| FE_240
+  FE_230 -->|"other status keep original
+attempt"| FE_240
+  FE_240 -->|"status response"| FE_250
+  FE_240 -->|"error or tick budget exhausted"| FE_255
+  FE_250 -->|"Preparing Ready or Verifying"| FE_240
+  FE_250 -->|"ReviewRequired Expired
+Cancelled"| FE_260
+  FE_255 -.->|"manual Resume"| ID_045
+  FE_260 -.->|"support review"| OP_010
+  PAY_120 -.->|"signed success or failure
+callback independently"| RX_010
+  RX_010 -->|"within request limit"| RX_020
+  RX_010 -->|"framework request limit
+exceeded"| RX_110
+  RX_020 -->|"configured"| RX_030
+  RX_020 -->|"not configured"| RX_120
+  RX_030 -->|"valid"| RX_040
+  RX_030 -->|"400"| RX_110
+  RX_050 -->|"existing"| RX_060
+  RX_050 -->|"new and context matches"| RX_070
+  RX_050 -->|"new context or version
+mismatch"| RX_075
+  RX_060 -->|"identical no replacement"| RX_080
+  RX_060 -->|"conflicting payload"| RX_075
+  RX_070 --> RX_080
+  RX_080 --> RX_090
+  RX_075 --> RX_080
+  RX_080 -->|"storage or commit failure"| RX_120
+  RX_090 -.->|"eligible enqueue succeeds"| IN_010
+  RX_090 -->|"no wake-up or enqueue
+unavailable"| RX_100
+  RX_090 -->|"wake-up submitted"| RX_100
+  RX_120 -.->|"provider retry policy"| RX_010
+  IN_010 --> IN_020
+  IN_020 -->|"due row and claims below eight"| IN_030
+  IN_020 -->|"no due row or after
+housekeeping"| RC_010
+  IN_020 -.-|"exhausted rows quarantined"| IN_220
+  IN_020 -.-|"future due or live lease"| IN_210
+  IN_030 --> IN_040
+  IN_040 -->|"owns"| IN_050
+  IN_040 -->|"stale"| IN_230
+  IN_050 -->|"supported"| IN_060
+  IN_060 -->|"present and parsed"| IN_070
+  IN_060 -->|"null facts pause"| IN_130
+  IN_060 -->|"JSON exception"| IN_180
+  IN_070 -->|"attempt exists"| IN_080
+  IN_070 -->|"unknown or legacy mark reason"| IN_140
+  IN_080 -->|"all agree"| IN_090
+  IN_080 -->|"mismatch"| IN_130
+  IN_090 -->|"already verified"| IN_100
+  IN_090 -->|"not verified"| IN_110
+  IN_100 -->|"same success or stale failure"| IN_140
+  IN_100 -->|"conflicting success evidence"| IN_130
+  IN_110 -->|"success"| IN_120
+  IN_110 -->|"failure observe only"| IN_140
+  IN_120 -->|"bound and ready"| IN_125
+  IN_120 -->|"late captured or unready"| IN_130
+  IN_125 -->|"Pending"| DB_050
+  IN_125 -->|"other state"| IN_130
+  DB_050 --> IN_140
+  IN_130 --> IN_140
+  IN_140 -->|"still owned"| DB_060
+  IN_140 -->|"ROLLBACK lease lost"| IN_230
+  DB_060 --> IN_150
+  IN_150 -.->|"new handoff enqueue"| FU_010
+  IN_150 -->|"no wake-up failed or submitted"| IN_160
+  IN_160 -->|"owns"| DB_070
+  IN_160 -->|"stale"| IN_230
+  DB_070 --> IN_170
+  DB_070 -.-|"Review terminal classification"| IN_220
+  IN_170 -->|"below 100 and previous claim
+present"| IN_020
+  IN_170 -->|"budget finished"| RC_010
+  IN_180 -->|"non-cancellation exception"| IN_190
+  IN_180 -->|"cancellation leaves lease"| IN_210
+  IN_190 -->|"owns"| IN_200
+  IN_190 -->|"stale"| IN_230
+  IN_190 -->|"failure recording itself fails"| IN_210
+  IN_200 -->|"Retry COMMIT future due"| IN_210
+  IN_200 -->|"Review COMMIT exhausted"| IN_220
+  IN_200 -->|"claim attempt isolated"| IN_170
+  IN_210 -.->|"due sweep or expired lease"| IN_020
+  IN_220 -.->|"investigate"| OP_010
+  IN_230 -->|"return without overwrite"| IN_170
+  IN_030 -.->|"process stops after claim"| IN_210
+  DB_060 -.->|"crash before acknowledgement"| IN_210
+  DB_050 -->|"apply exception before commit"| IN_180
+  DB_070 -->|"acknowledgement exception"| IN_180
+  RC_010 -->|"selected due expiry"| RC_020
+  RC_010 -->|"expiry phase complete"| RC_050
+  RC_020 -->|"unverified release allowed"| RC_030
+  RC_020 -->|"verified or not due"| RC_070
+  RC_030 -->|"all active holds released"| RC_040
+  RC_030 -->|"counter mismatch ROLLBACK"| RC_060
+  RC_040 -->|"maintenance continuation"| RC_050
+  RC_040 -->|"customer sees Cancelled or
+Expired"| FE_260
+  RC_050 -.->|"candidate recovery true"| PR_010
+  RC_050 -.->|"no candidate wait next minute"| IN_010
+  RC_060 -.->|"next scheduled invocation"| IN_010
+  ID_050 -.->|"explicit Cancel saved checkout"| ID_060
+  ID_060 -->|"known ID authorized cancel"| RC_020
+  ID_060 -->|"unknown ID must first Resume"| ID_045
+  ID_060 -->|"no saved identity"| FE_070
+  RC_070 -->|"owner status"| FE_250
+  RC_040 -.-|"later captured success still
+requires readiness"| IN_120
+  FU_010 --> FU_020
+  FU_020 -->|"allowed and enabled"| DB_080
+  FU_020 -->|"closed"| FU_130
+  DB_080 --> FU_030
+  FU_030 -->|"due eligible claim"| DB_090
+  FU_030 -->|"no claim or processing batch
+complete"| MA_010
+  FU_030 -.-|"exhausted rows classified"| FU_140
+  DB_090 --> FU_040
+  FU_040 -->|"owned"| FU_050
+  FU_040 -->|"disabled stale or expired"| FU_130
+  FU_050 -->|"all payment and purchase
+evidence agrees"| FU_060
+  FU_050 -->|"evidence or environment
+failure ROLLBACK"| FU_120
+  FU_060 -->|"marker exists"| FU_065
+  FU_060 -->|"absent zero ledger Active hold"| FU_070
+  FU_060 -->|"absent contradictory effects"| FU_120
+  FU_065 -->|"proven skip that line"| FU_070
+  FU_065 -->|"contradiction"| FU_120
+  FU_070 -->|"missing lines"| FU_075
+  FU_070 -->|"all completed"| IV_010
+  FU_075 -->|"Inventory and no invoice"| FU_080
+  FU_075 -->|"invoice conflict"| FU_120
+  FU_080 -->|"all checks pass"| DB_100
+  FU_080 -->|"stock conflict ROLLBACK"| FU_120
+  DB_100 --> FU_090
+  DB_100 -->|"SQL or uniqueness failure
+ROLLBACK"| FU_120
+  FU_090 -->|"owned"| FU_100
+  FU_090 -->|"ROLLBACK expired lease"| FU_130
+  FU_100 -->|"not last COMMIT A"| EX_010
+  FU_100 -->|"last COMMIT B"| EX_020
+  EX_010 --> FU_110
+  EX_020 --> FU_110
+  FU_110 -->|"within 102 previous step true"| FU_040
+  FU_110 -->|"process stops or loop ends"| FU_130
+  FU_120 -->|"conflict or exhausted COMMIT"| FU_140
+  FU_120 -->|"Retry stale or recording
+failure"| FU_130
+  FU_130 -.->|"due sweep or authorized
+re-enable"| FU_010
+  FU_140 -.->|"investigate"| OP_010
+  EX_010 -.->|"crash after A before B"| FU_130
+  EX_020 -.->|"crash before invoice"| FU_130
+  DB_090 -.->|"crash after claim"| FU_130
+  IV_010 --> IV_020
+  IV_020 -->|"proof valid"| IV_030
+  IV_020 -->|"failure ROLLBACK F3"| FU_120
+  IV_030 -->|"exists"| IV_040
+  IV_030 -->|"absent"| IV_050
+  IV_040 -->|"valid reuse"| IV_060
+  IV_040 -->|"contradiction ROLLBACK"| FU_120
+  IV_050 -->|"existing row increment"| DB_110
+  IV_050 -->|"create then increment"| DB_110
+  DB_110 --> IV_060
+  DB_110 -->|"number or SQL failure ROLLBACK"| FU_120
+  IV_060 -->|"create absent or reuse same"| IV_070
+  IV_060 -->|"different handoff ROLLBACK"| FU_120
+  IV_070 -->|"owned"| DB_120
+  IV_070 -->|"ROLLBACK lost lease"| FU_130
+  DB_120 --> IV_080
+  DB_120 -.->|"mail phase or next sweep"| MA_010
+  DB_120 -->|"intent or commit failure
+ROLLBACK"| FU_120
+  MA_010 -->|"allowed"| MA_020
+  MA_010 -->|"closed or outside cutover"| MA_100
+  MA_020 -->|"housekeeping done select next
+eligible row"| MA_030
+  MA_020 -.-|"expired Sending classified"| MA_110
+  MA_020 -.-|"exhausted preparation
+classified"| MA_120
+  MA_030 -->|"eligible"| DB_130
+  MA_030 -->|"none or batch limit"| MA_100
+  DB_130 --> MA_040
+  MA_040 --> MA_045
+  MA_045 -->|"requested language"| MA_050
+  MA_045 -->|"fallback"| MA_050
+  MA_040 -->|"preparation failed Rejected"| MA_070
+  MA_050 -->|"prepared"| MA_060
+  MA_050 -->|"render failure Rejected"| MA_070
+  MA_050 -->|"requested cancellation"| MA_100
+  MA_060 -->|"owned gates and invoice agree"| DB_140
+  MA_060 -->|"disabled stale or
+contradictory"| MA_100
+  DB_140 --> MAIL_010
+  MAIL_010 -->|"valid"| MAIL_020
+  MAIL_010 -->|"known pre-handoff rejection"| MA_070
+  MAIL_020 -->|"yes canceled before send"| MA_070
+  MAIL_020 -->|"no"| MAIL_030
+  MAIL_030 --> MAIL_040
+  MAIL_040 -->|"Accepted"| MA_070
+  MAIL_040 -->|"explicit Rejected"| MA_070
+  MAIL_040 -->|"UnknownDelivery"| MA_070
+  MA_070 -->|"owned"| MA_080
+  MA_070 -->|"stale expired or SQL failure"| MA_130
+  MA_080 -->|"Accepted from Sending"| DB_150
+  MA_080 -->|"Rejected"| MA_090
+  MA_080 -->|"Unknown or unexpected result"| MA_110
+  MA_090 -->|"Retry below eight COMMIT"| MA_100
+  MA_090 -->|"Review at eight COMMIT"| MA_120
+  MA_100 -.->|"due sweep or authorized
+re-enable"| MA_010
+  MA_110 -.->|"investigate no resend"| OP_010
+  MA_120 -.->|"permitted admin review"| OP_010
+  MA_130 -.->|"expired Sending"| MA_020
+  MA_130 -.->|"still Preparing"| MA_100
+  DB_140 -.->|"process stops after Sending
+COMMIT"| MA_020
+  DB_130 -.->|"process stops in Preparing"| MA_100
+  DB_150 -.-|"acceptance is only a
+prerequisite"| MAIL_050
+  DB_150 -->|"batch takes next instruction"| MA_030
+  FE_250 -.->|"PaymentVerified cleanup"| SU_010
+  FE_250 -->|"PaymentVerified navigate"| SU_020
+  SU_010 -->|"retained ID matches"| SU_015
+  SU_010 -->|"different or missing identity"| SU_060
+  SU_015 -->|"exact paid basket"| SU_017
+  SU_015 -->|"edited or new basket preserve"| SU_018
+  SU_017 -->|"delete succeeded"| SU_018
+  SU_017 -->|"delete failed identity
+retained"| SU_060
+  SU_018 --> SU_060
+  SU_020 -->|"query ID"| SU_030
+  SU_020 -->|"missing ID no request"| SU_060
+  SU_030 -->|"owner status"| SU_040
+  SU_030 -->|"404 auth or fetch error"| SU_110
+  SU_040 -->|"verified and order ID"| SU_050
+  SU_040 -->|"review unverified or no order
+ID"| SU_060
+  SU_050 --> SU_055
+  SU_055 -->|"not terminal and within tick
+bound"| SU_050
+  SU_055 -->|"terminal bound or progress
+error"| SU_060
+  SU_060 -.->|"manual Check again"| SU_020
+  SU_060 -->|"View order"| SU_070
+  IV_080 -->|"read without waiting for email"| SU_080
+  SU_070 -->|"owner order loaded"| SU_080
+  SU_070 -->|"unauthorized missing or error"| SU_110
+  SU_080 -->|"exists owner and download
+requested"| SU_090
+  SU_080 -->|"204 unauthorized or fetch
+failure"| SU_110
+  SU_090 -->|"rendered"| SU_100
+  SU_090 -->|"render failure"| SU_110
+  DB_150 -.-|"later read observes Accepted"| SU_050
+  MA_110 -.-|"later read observes
+UnknownDelivery"| SU_050
+  OP_120 -->|"investigate local evidence"| OP_020
+  OP_010 -->|"authorized"| OP_020
+  OP_010 -->|"401 or 403"| OP_100
+  OP_020 -->|"bad page missing work or
+failure"| OP_100
+  OP_030 -->|"valid"| OP_040
+  OP_030 -->|"bad reason environment or
+eligibility"| OP_100
+  OP_040 -->|"processing revision and state
+valid"| OP_050
+  OP_040 -->|"mail revision and state valid"| OP_050
+  OP_040 -->|"conflict or forbidden state"| OP_100
+  OP_050 -.->|"processing due sweep"| FU_010
+  OP_050 -.->|"known mail retry due sweep"| MA_010
+  OP_060 -->|"valid"| OP_070
+  OP_060 -->|"422 409 or 503"| OP_100
+  OP_070 -.->|"subsequent claim or step reads
+gate"| FU_020
+  OP_080 -->|"valid"| OP_090
+  OP_080 -->|"reason revision or auth
+failure"| OP_100
+  OP_090 -.->|"next start sees control"| CK_020
+  OP_100 -.->|"reload after investigation"| OP_020
+  OP_010 -->|"separate authorized read
+policy"| OP_110
+  OP_110 -->|"PDF read request"| SU_090
+  DB_020 -.-|"same guarded stock rows"| CO_010
+  DB_100 -.-|"same stock and Active holds"| CO_010
+  CO_010 -.-|"coexisting adjustment writer"| LG_010
+  CO_010 -.-|"coexisting expiry writer"| LG_030
+  CO_010 -.->|"competing admitted purchase"| DB_020
+  LG_010 -->|"role input and movement guard
+pass"| LG_020
+  LG_010 -->|"invalid missing or stock guard
+rejected"| OP_100
+  LG_020 -.-|"committed stock evidence"| CO_010
+  FU_010 -.-|"separate five-minute schedule"| LG_030
+  LG_030 -->|"each selected hold"| LG_040
+  LG_030 -.->|"none wait next five-minute
+sweep"| LG_030
+  LG_040 -->|"still releasable one row"| LG_050
+  LG_040 -->|"stale skip or next retry after
+rollback"| LG_030
+  LG_050 -->|"next legacy hold or later
+sweep"| LG_030
+  IV_010 -.-|"separate historical
+reconciliation only"| LG_060
+  LG_060 -->|"missing paid flow0"| LG_070
+  LG_060 -.->|"none wait next ten-minute
+sweep"| LG_060
+  LG_070 -->|"new valid flow0"| LG_080
+  LG_070 -->|"existing no enqueue or invalid
+evidence"| LG_060
+  LG_080 -->|"new invoice COMMIT"| LG_090
+  LG_080 -->|"reuse race winner or retry
+later"| LG_060
+  LG_090 -.->|"enqueue accepted"| LG_100
+  LG_090 -->|"enqueue lost logged only"| LG_060
+  LG_100 -.-|"legacy shares preparation"| MA_040
+  LG_100 -->|"legacy valid invoice"| GN_010
+  LG_100 -->|"missing skips or flow1 throws"| LG_060
+  GN_010 --> GN_020
+  GN_020 -->|"true accepted only"| MAIL_050
+  ID_045 -.-|"retired routes not used"| OLD_010
+  OLD_010 -.-|"retired service internals only"| OLD_020
+  CO_010 -.-|"compatibility writer not
+currently called"| OLD_030
+  OLD_030 -->|"only if explicitly invoked and
+valid"| OLD_040
+  OLD_030 -->|"flow1 ambiguous or
+contradictory refuse"| OLD_010
+  OLD_040 -->|"guarded movement succeeds"| OLD_050
+  OLD_040 -->|"failed movement ROLLBACK"| OLD_010
+  OLD_050 -->|"another order item"| OLD_040
+  OLD_050 -.-|"all effects COMMIT"| CO_010
+  OLD_050 -->|"remainder failure ROLLBACK"| OLD_010
+  GN_010 -.-|"class present but not selected"| OLD_060
+  OLD_060 --> OLD_070
+  OLD_070 -->|"primary true if invoked"| MAIL_050
+  OLD_070 -->|"primary false if invoked"| OLD_080
+  OLD_080 -->|"fallback true if invoked"| MAIL_050
+  OLD_080 -->|"fallback false throws if
+invoked"| OP_100
+  MAIL_030 -.-|"alternative class not selected"| OLD_090
+  FE_120 -->|"environmental SDK
+initialization failure"| FE_127
+  FE_127 -.->|"leave or reload for cleanup"| FE_140
+  IN_050 -->|"other type mark ignored then
+COMMIT"| DB_060
+  IN_020 -->|"claim transaction unavailable"| RC_060
+  DB_080 -->|"initialization transaction
+unavailable"| RC_060
+  GN_020 -->|"legacy gateway false throws"| HG_010
+  LG_100 -->|"legacy mail exception"| HG_010
+  RC_060 -->|"unhandled scheduled invocation
+failure"| HG_010
+  HG_010 -.->|"same failed legacy mail job
+when due"| LG_100
+  HG_010 -.->|"same failed checkout job when
+due"| IN_010
+  HG_010 -.->|"same failed fulfillment job
+when due"| FU_010
+  HG_010 -->|"automatic retry budget
+exhausted"| HG_020
+  HG_020 -.->|"explicit operator inspection"| HG_030
+  HG_030 -->|"denied"| HG_040
+  HG_030 -.->|"authorized manual maintenance
+requeue"| IN_010
+  HG_030 -.->|"authorized legacy requeue"| LG_100
+  OP_020 -->|"valid queue or detail"| OP_025
+  OP_025 -->|"retry selected"| OP_030
+  OP_025 -->|"no retry selected"| OP_026
+  OP_026 -->|"toggle selected"| OP_060
+  OP_026 -->|"other authorized API task"| OP_027
+  OP_027 -->|"checkout control request"| OP_080
+  OP_027 -->|"read local audit request"| OP_120
+  OP_027 -.->|"no action wait for operator"| OP_020
+  ID_030 -->|"existing identity reuse its
+key"| ID_040
+  ID_030 -->|"none persist new key before
+HTTP"| ID_040
+  PAY_010 -->|"no ID select original-key
+create"| PAY_015
+  PAY_010 -->|"known ID select original
+retrieval"| PAY_015
+  RX_040 -->|"context matches no quarantine
+reason"| RX_050
+  RX_040 -->|"mismatch carry quarantine
+reason"| RX_050
+  %% Invisible constraints order panels only and carry no application control flow.
+  S01 ~~~ S02
+  S02 ~~~ S03
+  S03 ~~~ S04
+  S04 ~~~ S05
+  S05 ~~~ S06
+  S06 ~~~ S07
+  S07 ~~~ S08
+  S08 ~~~ S09
+  S09 ~~~ S10
+  S10 ~~~ S11
+  S11 ~~~ S12
+  S12 ~~~ S13
+  S13 ~~~ S14
+  S14 ~~~ S15
+  S15 ~~~ S16
+  OP_080 ~~~ OP_120
+  classDef fe fill:#dbeafe,stroke:#1d4ed8,color:#0f172a,stroke-width:2.5px,font-size:22px;
+  class FE_010,FE_020,FE_025,FE_030,FE_040,FE_050,FE_055,FE_060,FE_070,FE_080,FE_090,FE_100,FE_110,FE_120,FE_130,FE_135,ID_010,ID_020,ID_040,ID_045,FE_200,FE_220,FE_230,FE_240,FE_250,ID_060,SU_010,SU_015,SU_017,SU_020,SU_040,SU_050,SU_055,SU_060,OP_010,OP_020 fe;
+  classDef app fill:#ccfbf1,stroke:#0f766e,color:#0f172a,stroke-width:2.5px,font-size:22px;
+  class API_010,FE_095,API_020,CK_010,CK_020,CK_030,CK_035,CK_040,CK_050,PR_010,PR_020,PR_030,PR_040,PR_050,PR_080,PR_090,PR_110,PR_120,PR_130,PR_140,PR_145,PR_170,CF_010,CF_030,CF_040,CF_050,CF_060,RX_020,RX_030,RX_040,RX_050,RX_060,RX_090,IN_010,IN_020,IN_040,IN_050,IN_060,IN_070,IN_080,IN_090,IN_100,IN_110,IN_120,IN_125,IN_140,IN_150,IN_160,IN_170,IN_190,IN_200,RC_010,RC_020,RC_030,RC_050,RC_070,FU_010,FU_020,FU_030,FU_040,FU_050,FU_060,FU_065,FU_070,FU_075,FU_080,FU_090,FU_100,FU_110,FU_120,IV_010,IV_020,IV_030,IV_040,IV_050,IV_060,IV_070,MA_010,MA_020,MA_030,MA_040,MA_045,MA_050,MA_060,MA_070,MA_080,MA_090,SU_030,SU_070,SU_080,SU_090,OP_030,OP_040,OP_060,OP_080,OP_110,OP_120,CO_010,LG_010,LG_030,LG_040,LG_060,LG_070,LG_080,LG_100,HG_030,OP_025,OP_026,OP_027 app;
+  classDef db fill:#ede9fe,stroke:#6d28d9,color:#0f172a,stroke-width:2.5px,font-size:22px;
+  class DB_010,ID_030,CK_060,PR_060,PR_100,DB_020,DB_030,DB_040,RX_070,RX_080,IN_030,DB_050,DB_060,DB_070,RC_040,DB_080,DB_090,DB_100,EX_010,EX_020,DB_110,DB_120,DB_130,DB_140,SU_018,OP_050,OP_070,OP_090,LG_020,LG_050,LG_090 db;
+  classDef ext fill:#fef3c7,stroke:#92400e,color:#0f172a,stroke-width:2.5px,font-size:22px;
+  class PAY_010,PAY_015,PAY_020,PAY_025,CF_020,FE_210,PAY_100,PAY_110,PAY_120,RX_010,MAIL_010,MAIL_020,MAIL_030,MAIL_040,MAIL_050,GN_020,HG_010 ext;
+  classDef retry fill:#ffedd5,stroke:#c2410c,color:#0f172a,stroke-width:2.5px,font-size:22px;
+  class FE_065,FE_085,FE_140,ID_050,PR_070,PR_150,PR_160,FE_255,RX_075,RX_120,IN_130,IN_180,IN_210,IN_220,IN_230,RC_060,FU_130,FU_140,MA_100,MA_110,MA_120,MA_130,OP_100,HG_020 retry;
+  classDef done fill:#dcfce7,stroke:#15803d,color:#0f172a,stroke-width:2.5px,font-size:22px;
+  class RX_100,IV_080,DB_150,SU_100 done;
+  classDef stop fill:#fee2e2,stroke:#b91c1c,color:#0f172a,stroke-width:2.5px,font-size:22px;
+  class FE_075,FE_125,CK_065,FE_260,RX_110,SU_110,FE_127,HG_040 stop;
+  classDef note fill:#f1f5f9,stroke:#475569,color:#0f172a,stroke-width:2.5px,font-size:22px,stroke-dasharray:5 3;
+  class GN_010,OLD_010,OLD_020,OLD_030,OLD_040,OLD_050,OLD_060,OLD_070,OLD_080,OLD_090 note;
+  style S01 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S02 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S03 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S04 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S05 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S06 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S07 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S08 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S09 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S10 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S11 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S12 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S13 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S14 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S15 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  style S16 fill:#f8fafc,stroke:#94a3b8,color:#0f172a,stroke-width:2px;
+  linkStyle default stroke:#64748b,stroke-width:2px;

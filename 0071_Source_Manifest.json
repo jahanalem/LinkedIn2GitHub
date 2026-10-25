@@ -1,0 +1,1379 @@
+{
+  "documentedCommits": {
+    "b": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+    "f": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9"
+  },
+  "workingTrees": "clean at capture",
+  "files": [
+    {
+      "alias": "protocol",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/CheckoutProtocol.cs",
+      "sha256": "3d1f48bfe65d60f6af9e002f15c562085a197eab6517427a9f6f244e49611708",
+      "lines": 90
+    },
+    {
+      "alias": "env",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/CheckoutEnvironment.cs",
+      "sha256": "94220f538ed52d9bfaebc125c4cdc89ab405cc68bb231fc589e6d350e3403f61",
+      "lines": 46
+    },
+    {
+      "alias": "checkout",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs",
+      "sha256": "cb219f9e13365b85dcb3c09951ca5b85cc4b1068e81691ef56e6e63e0063df72",
+      "lines": 387
+    },
+    {
+      "alias": "inbox",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs",
+      "sha256": "f0d1bfb3949593efcfe41d98df0a09370114eabb6f5310a2ae9dde365ffc7c1b",
+      "lines": 215
+    },
+    {
+      "alias": "recovery",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/CheckoutMaintenance.cs",
+      "sha256": "08e771da25eb4661e48c1e12c2fc4169e1aa821637155bdef07f815c3d17e4cb",
+      "lines": 24
+    },
+    {
+      "alias": "provider",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/StripeCheckoutProvider.cs",
+      "sha256": "732972351869872396e23165f3336697f2a75797fdceb17d176f4d46ac633d21",
+      "lines": 53
+    },
+    {
+      "alias": "fulfill",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/FulfillmentService.cs",
+      "sha256": "e78577716f868f5e8b21b8ddca238a40b1578b1d0f5a67d25f67e5bf29d51b6c",
+      "lines": 247
+    },
+    {
+      "alias": "evidence",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/FulfillmentEvidence.cs",
+      "sha256": "1c88e2c4a7d13aae8ad5ca7c362fafef76738b6a47efe1053b7cc0811e2e16a5",
+      "lines": 98
+    },
+    {
+      "alias": "sweep",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/FulfillmentMaintenance.cs",
+      "sha256": "2a5dce94a0915d51d2283da7d16d03088d502efdcdd722649bc2cf0fc4da1ef6",
+      "lines": 33
+    },
+    {
+      "alias": "mailworker",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/InvoiceEmailWorker.cs",
+      "sha256": "b4a381c61c2cde609e9eb34c55494acf40be4fc0a5dacd91b5858ddfa9ca588a",
+      "lines": 97
+    },
+    {
+      "alias": "smtp",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/SmtpInvoiceMailTransport.cs",
+      "sha256": "f00c805cf335e943916d67077f64831cb78387ab50031f3c81db0ba83f664db1",
+      "lines": 62
+    },
+    {
+      "alias": "sgtransport",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Checkout/InvoiceMailTransport.cs",
+      "sha256": "36fd173db517b80ea5fd6854437437ef73e591fc085c03386c2bbdaad18c96b9",
+      "lines": 44
+    },
+    {
+      "alias": "invoice",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/InvoiceService.cs",
+      "sha256": "11be41000e5b37c2d425a30dab478125cb4f3619338fd03481aa3123a786603d",
+      "lines": 500
+    },
+    {
+      "alias": "preparemail",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/InvoiceEmailService.cs",
+      "sha256": "79fe6e825bf7c2311ebb7a24b80499323c9f28fcc6ae8991e090459e58367dc7",
+      "lines": 124
+    },
+    {
+      "alias": "pdf",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/Invoices/QuestPdfInvoiceRenderer.cs",
+      "sha256": "fa8497991b9b01eb066d4a4245ab038274262e8d6ca8ad644e5c250d18477e6f",
+      "lines": 200
+    },
+    {
+      "alias": "composer",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/Email/EmailComposer.cs",
+      "sha256": "478be60ddb798fa0735da822544bfbf76a5199f5fe37b24d70e22761876de0ec",
+      "lines": 273
+    },
+    {
+      "alias": "links",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/Email/EmailLinkBuilder.cs",
+      "sha256": "92b84d230de96df78bab3ebe53470e56582c11ab02bb4e009178acd6e6319fe6",
+      "lines": 79
+    },
+    {
+      "alias": "fallback",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/External/Email/FallbackEmailService.cs",
+      "sha256": "468c84bf21e37f6051da16dd050362fa4e94fc034a8747d9313b51c9b3a1fa31",
+      "lines": 50
+    },
+    {
+      "alias": "generalsmtp",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/External/Email/SmtpEmailService.cs",
+      "sha256": "4a36733fc0574906bc4c9b1a97c575eb560f52dd55975cb27a9a68e2ccf7ef6f",
+      "lines": 76
+    },
+    {
+      "alias": "generalsg",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/External/Email/SendGridEmailService.cs",
+      "sha256": "2f03088027f89b046a8a4c1136584dbef8adce665f692e9202629591cfac3ec2",
+      "lines": 55
+    },
+    {
+      "alias": "di",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Extensions/ApplicationServiceExtensions.cs",
+      "sha256": "21f881551d430023c9c82583c252c20ce6269427381d8141ec283e81ca1271dc",
+      "lines": 166
+    },
+    {
+      "alias": "program",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Program.cs",
+      "sha256": "15885fcfc00da89049bb1223a78d5c8408863f75de247d723c2ab895b99fdd25",
+      "lines": 573
+    },
+    {
+      "alias": "checkoutapi",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Controllers/CheckoutController.cs",
+      "sha256": "fe430e86553d4a6e2d3d39fc80ef13a194405320fd5f6aa25fe6d8d0e0372701",
+      "lines": 89
+    },
+    {
+      "alias": "webhookapi",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Controllers/PaymentsController.cs",
+      "sha256": "035e85944c21a7cf9aaa739c8ba17d361eff59cebd6e1f19fbacbeaf607b7040",
+      "lines": 42
+    },
+    {
+      "alias": "basketapi",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Controllers/BasketController.cs",
+      "sha256": "cbdfeeb75c1486ab9db29ec088893e2f569694eab76e3aaffd37697497294148",
+      "lines": 44
+    },
+    {
+      "alias": "basketserver",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/BasketService.cs",
+      "sha256": "204aabbe76b3421a4e5869734e4b498a86f36a038d6aa0a81059d2cb83c01717",
+      "lines": 103
+    },
+    {
+      "alias": "redis",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Repositories/BasketRepository.cs",
+      "sha256": "17ed4eeabeae06b63f9d6f681ad433a18a7a500eed659e65db3307e2ed887da9",
+      "lines": 42
+    },
+    {
+      "alias": "basketdto",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Application/DTOs/BasketItemDto.cs",
+      "sha256": "4d3110321db6bbd6018cce3817dc59d9db9686aa381243573a53437fc5554b72",
+      "lines": 44
+    },
+    {
+      "alias": "basketmodel",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Application/DTOs/CustomerBasketDto.cs",
+      "sha256": "547abcddc99e8fe6d8d275e778e5fbdce0f1e84ae922842b4a2e1a64dc576f30",
+      "lines": 15
+    },
+    {
+      "alias": "basketmap",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Application/Mappers/BasketMappers.cs",
+      "sha256": "f9ea101bda5e818024bb21e6d008d603fb646d4530f4f344826ff8d7fbb0cd57",
+      "lines": 80
+    },
+    {
+      "alias": "ordersapi",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Controllers/OrdersController.cs",
+      "sha256": "0d7d20fa4f1310c4a65014f253ae24c25090a94aaefcd235d6f79ac9d8b92b7b",
+      "lines": 79
+    },
+    {
+      "alias": "orderserver",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/OrderService.cs",
+      "sha256": "9c1da7fe0875663effd40d6f07778dd402503cdb8282a94644bccbc7b16ef75a",
+      "lines": 313
+    },
+    {
+      "alias": "invoicesapi",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Controllers/InvoicesController.cs",
+      "sha256": "6ce98235b62ceee64325a8f080fb7f5a63934f78764485ea00957abc554db42e",
+      "lines": 57
+    },
+    {
+      "alias": "inventory",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/InventoryService.cs",
+      "sha256": "98f9f392aeaf5f022d106369d11971ba6dea2b4dd471b0b786e5579ec316c4f1",
+      "lines": 554
+    },
+    {
+      "alias": "inventoryapi",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Controllers/InventoryController.cs",
+      "sha256": "f66c6afccf7d69d382e655b89be1b4bef97f682021c53f569b4c6986e03d9e79",
+      "lines": 38
+    },
+    {
+      "alias": "order",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Domain/Entities/OrderAggregate/Order.cs",
+      "sha256": "f2b1f148d19eb6b7057f0e74353f76e8845473ddcde3e9b2a544938a39e4d994",
+      "lines": 85
+    },
+    {
+      "alias": "orderitem",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Domain/Entities/OrderAggregate/OrderItem.cs",
+      "sha256": "3cd7200ff40692577547fc397a6c691ff82ee66f6b6548ebf8f9d66c0c5ae54e",
+      "lines": 40
+    },
+    {
+      "alias": "context",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Data/ShopDbContext.cs",
+      "sha256": "de84070f1dad9003e246181cc84e9ab24c6eed5e0e25b27a00e4cf337ab2525e",
+      "lines": 182
+    },
+    {
+      "alias": "checkoutconfig",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Data/Config/CheckoutConfiguration.cs",
+      "sha256": "527b424bfc883711a08363e0776f6980a66be3c0a68abf3cf48ad92727ab9e70",
+      "lines": 71
+    },
+    {
+      "alias": "fulfillconfig",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Data/Config/FulfillmentConfiguration.cs",
+      "sha256": "736ed88034f90a451cf6accba5e27e181ac0543c419b95f2c36f45c7b281a306",
+      "lines": 57
+    },
+    {
+      "alias": "stockconfig",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Data/Config/InventoryTransactionConfiguration.cs",
+      "sha256": "dff9fcab0599a7ca9989356bfa68e742322627e1bfc7d8781218b90b782007e9",
+      "lines": 37
+    },
+    {
+      "alias": "holdconfig",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Data/Config/InventoryReservationConfiguration.cs",
+      "sha256": "ffd5380c8c60de52bc32223a5cd15dcece02a2029650f89434488e17a8228bc6",
+      "lines": 36
+    },
+    {
+      "alias": "invoiceconfig",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Data/Config/InvoiceConfiguration.cs",
+      "sha256": "48bb491dd5dec3ebbf0f28a73353e3da6a182f2b22389fa9b0283d502277a397",
+      "lines": 61
+    },
+    {
+      "alias": "sequenceconfig",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Data/Config/InvoiceNumberSequenceConfiguration.cs",
+      "sha256": "b27fe8c7b43292c9e1fe5abb6f5c0b5112fad78d8b002e0de9aaec5c161ed515",
+      "lines": 18
+    },
+    {
+      "alias": "checkoutrecords",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Domain/Entities/Checkout/CheckoutRecords.cs",
+      "sha256": "e2faffda8a003b0bd622721179f0b608e5690a948f3968b5a9ec338ddb7f3861",
+      "lines": 84
+    },
+    {
+      "alias": "fulfillrecords",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Domain/Entities/Checkout/FulfillmentRecords.cs",
+      "sha256": "8412ef4acd747108a3dfff523d8d0c3304c050e0d73c1d91af06b648ce362a3b",
+      "lines": 66
+    },
+    {
+      "alias": "m4",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Data/Migrations/20261023053141_A4_DurableCheckout.cs",
+      "sha256": "052f590aff291badd0b307ac33166c0ef0748518c2090036492c2854a4dd4b9a",
+      "lines": 335
+    },
+    {
+      "alias": "m5",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Data/Migrations/20261023100434_A5_RecoverableFulfillment.cs",
+      "sha256": "2b8badc804842ca86e16e531efeb04438c0ef25e31ee641135efded8a3ec37f8",
+      "lines": 284
+    },
+    {
+      "alias": "m6",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Data/Migrations/20261023192357_A6_PaymentInboxRecovery.cs",
+      "sha256": "4e0926fc0e66b5c489e50e6184592ab1097f37ca602862b62db72b727e812451",
+      "lines": 37
+    },
+    {
+      "alias": "productpricing",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/ProductPricingService.cs",
+      "sha256": "babb05fda44ffacb606d85a716a5506ac35120fc2b81cd7bccc59028a5357b8d",
+      "lines": 205
+    },
+    {
+      "alias": "productmapper",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Application/Mappers/ProductToReturnDtoMapper.cs",
+      "sha256": "451d379cf3f743506eafa8b3a4de67cce25ed2a5caf1d7950eb55c73ebfa4ee9",
+      "lines": 160
+    },
+    {
+      "alias": "variants",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/ProductVariantService.cs",
+      "sha256": "e363bc5349e797065f264e56a83bc4a96e0089919d47fe405c5255ee47230fe2",
+      "lines": 633
+    },
+    {
+      "alias": "paymentlegacy",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/PaymentService.cs",
+      "sha256": "f8a4a6a06e2912a627e770d52817a74047c1404cd1031b7fb00284eebba7202d",
+      "lines": 249
+    },
+    {
+      "alias": "baseapi",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Controllers/BaseApiController.cs",
+      "sha256": "87deb7e593ef699d840a6e0d96c8aa21435c94e0fba6aab2144831f6d3d334c8",
+      "lines": 40
+    },
+    {
+      "alias": "base",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/BaseService.cs",
+      "sha256": "ae233441a2bf83963b3f8ff82e0eace595fbcb822739bb335b4cfc8d0177b85d",
+      "lines": 21
+    },
+    {
+      "alias": "identity",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Extensions/IdentityServiceExtensions.cs",
+      "sha256": "0d647e5cd9358617e7b4086c65069b2d25e68d97cd644192dff7b74e33400e5a",
+      "lines": 127
+    },
+    {
+      "alias": "accountserver",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Services/ApplicationUserService.cs",
+      "sha256": "66e81bf407227b0754412d099505e0b998c7774dc33951387e6bb50d21e1ee19",
+      "lines": 1500
+    },
+    {
+      "alias": "accountapi",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Controllers/AccountController.cs",
+      "sha256": "25cc933e7be7824b8ed04014a550ecfa6f3c239912d2cba517e8b66618223ed3",
+      "lines": 278
+    },
+    {
+      "alias": "detail",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/shop/product-details/product-details.component.ts",
+      "sha256": "07d59e0692f1ee00f2897957f919316bdbad7191a329a64eeaf95ba8fe80bfaf",
+      "lines": 478
+    },
+    {
+      "alias": "detailhtml",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/shop/product-details/product-details.component.html",
+      "sha256": "0466af9353b8a8bfb6a3f0a3b90e2736d0493a4d07519692a249b0f4fd663bee",
+      "lines": 132
+    },
+    {
+      "alias": "card",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/shop/product-item/product-item.component.ts",
+      "sha256": "4bbee1ec0dff4ae3c6085394da1bb03c2b6875a12aff48bceae20b29567c02a8",
+      "lines": 55
+    },
+    {
+      "alias": "cardhtml",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/shop/product-item/product-item.component.html",
+      "sha256": "90e8760b0587d12cee9b0e434a9bc7b812dba01e47f9ac178ac853bebc7992ee",
+      "lines": 51
+    },
+    {
+      "alias": "basket",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/services/basket.service.ts",
+      "sha256": "94ad5c47a302dbb7cc90b3dd361c0b4eeae829c75d7d686f4fe0626236812e7b",
+      "lines": 494
+    },
+    {
+      "alias": "basketpage",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/basket/basket.component.ts",
+      "sha256": "60f071752fd5ca7ff0378d96ee7d97ae52e00c6fc7ad74243a04911f5b98f50e",
+      "lines": 49
+    },
+    {
+      "alias": "baskethtml",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/basket/basket.component.html",
+      "sha256": "8e82c88d74dd9104c758baeefabae98fffa9b56fce1ae5497a5f14443c9ba336",
+      "lines": 34
+    },
+    {
+      "alias": "fecheckout",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/services/checkout.service.ts",
+      "sha256": "40c57f96acba339a2e57d948cdffe1743d0e1d05189fb17bbbb6703c37a36f40",
+      "lines": 124
+    },
+    {
+      "alias": "payment",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/checkout/checkout-payment/checkout-payment.component.ts",
+      "sha256": "4fedd32e57a144cb16ca73232442e689b868f9bad98ba16fc56bff1c7e29a03e",
+      "lines": 271
+    },
+    {
+      "alias": "paymenthtml",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/checkout/checkout-payment/checkout-payment.component.html",
+      "sha256": "6afaf1916b4bc07c9a4a000b04a1cf60d6cbc772733db1f045a3477a1d0b5bfc",
+      "lines": 45
+    },
+    {
+      "alias": "page",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/checkout/checkout.component.ts",
+      "sha256": "b4bbd04e00ecec6ed6d8278c34f8a199eca8cc48766bb0410875c978d49373bd",
+      "lines": 144
+    },
+    {
+      "alias": "pagehtml",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/checkout/checkout.component.html",
+      "sha256": "9d99b18706f42ec5979d64f6af686bd45cbb9393fb62f66d88c47dba3272f468",
+      "lines": 40
+    },
+    {
+      "alias": "address",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/checkout/checkout-address/checkout-address.component.ts",
+      "sha256": "07acbe52ab05fc44af78a6ad6314dadc33839330aeebb6ef6cc957a7131d0084",
+      "lines": 63
+    },
+    {
+      "alias": "delivery",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/checkout/checkout-delivery/checkout-delivery.component.ts",
+      "sha256": "3af229c53a27fe520138f4a3cbf3d0f560dff27f96fc8d8df5cb0f6048862698",
+      "lines": 82
+    },
+    {
+      "alias": "review",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/checkout/checkout-review/checkout-review.component.ts",
+      "sha256": "b2950dd751a64712dc926a6a408eee5934292e56b349b93175d4dd1edb323288",
+      "lines": 72
+    },
+    {
+      "alias": "success",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/checkout/checkout-success/checkout-success.component.ts",
+      "sha256": "d6104b19af5923db83d1030b7d7a22c031e8c2f4e009317188bd7c5348bef5c0",
+      "lines": 50
+    },
+    {
+      "alias": "successhtml",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/checkout/checkout-success/checkout-success.component.html",
+      "sha256": "9d904443a5dd5fec46b8bca1c5b5f7f61cdd8a37fbed3e1155f30c26e7c65578",
+      "lines": 22
+    },
+    {
+      "alias": "routes",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/checkout/checkout.routes.ts",
+      "sha256": "cf46adf05c473a733c09c756a4b224b1941fb872d46cc648592f89225774bbd6",
+      "lines": 8
+    },
+    {
+      "alias": "layout",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/user-layout.routes.ts",
+      "sha256": "bac1fbf70cf10d3af3b0e612ea5595e3f8e76afa4094e5305d5f3106eab1416c",
+      "lines": 22
+    },
+    {
+      "alias": "auth",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/guards/auth.guard.ts",
+      "sha256": "cc2fb2e91299163ab9db818c24769086ca08406dab4a738b885e007c84cc2e34",
+      "lines": 72
+    },
+    {
+      "alias": "oldguard",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/guards/success.guard.ts",
+      "sha256": "4a24ee4214ecfb43e01bf500f5d7d9c249f30e05a2f59993da12b83beb3296c5",
+      "lines": 16
+    },
+    {
+      "alias": "jwt",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/interceptors/jwt.interceptor.ts",
+      "sha256": "710c498cf284e26bcce02fb6f4c6d552e9fb2c573dafd3395f5c77e33fed1247",
+      "lines": 96
+    },
+    {
+      "alias": "account",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/services/account.service.ts",
+      "sha256": "d02240ffb97dbd25c73f22f3c548cf5ebe5e636857ee8ab2c3b43e71f7a4a1aa",
+      "lines": 348
+    },
+    {
+      "alias": "storage",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/services/storage.service.ts",
+      "sha256": "3138820e91c577e58755384deeedc9e8bb5527acc694c3e9c1c6cce55f416c8c",
+      "lines": 53
+    },
+    {
+      "alias": "stripeutil",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/helpers/stripe-utils.ts",
+      "sha256": "c05f70f9f97d47339886b68320b54044b4be9f21fe46988cc973be1821c7fce3",
+      "lines": 10
+    },
+    {
+      "alias": "loader",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/index.html",
+      "sha256": "3e3bf87109b9076d0d01b658fc4e624a8408322368104a1c41728ec6032d8b58",
+      "lines": 273
+    },
+    {
+      "alias": "error",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/interceptors/error.interceptor.ts",
+      "sha256": "98a99f429648a79784354abf185d805b1eb26eba59a6499ce7f0c8ce64e44207",
+      "lines": 31
+    },
+    {
+      "alias": "errors",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/services/utility-services/error.service.ts",
+      "sha256": "8c297eb88b7366e46c25224d470c7c3519ff24e7153af83c8bb93f801ac29c47",
+      "lines": 73
+    },
+    {
+      "alias": "orderpage",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/user-area/orders/order-detailed/order-detailed.component.ts",
+      "sha256": "a83609502bd6f3e30f4b84ccad0275d2907661edd8366633008f9522afb1e892",
+      "lines": 84
+    },
+    {
+      "alias": "invoicefe",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/services/invoice.service.ts",
+      "sha256": "1d751d5cfb5c7a6ad14133721489255c3f3b2bb90dddcababd0d1f8c1132d22d",
+      "lines": 56
+    },
+    {
+      "alias": "fulfillfe",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/services/fulfillment.service.ts",
+      "sha256": "97408a3b8a22dc514ee6ccd55890bbbb64c899fbb5fe317bee5cb63dd9128601",
+      "lines": 20
+    },
+    {
+      "alias": "admin",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/admin-area/admin/fulfillment/fulfillment.component.ts",
+      "sha256": "0ef42b30d2599e180b5f8c57a02f8dfc1f22d24b56092fc2d33b10ae89b4c7a8",
+      "lines": 55
+    },
+    {
+      "alias": "adminhtml",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/admin-area/admin/fulfillment/fulfillment.component.html",
+      "sha256": "3b7c8b15f099d0a40ccb375ca521163acb5dbf03846db5cc8f2dabdd64b315ce",
+      "lines": 57
+    },
+    {
+      "alias": "adminroutes",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/features/admin-area/admin/admin.routes.ts",
+      "sha256": "1315cf5437b1badff584cab22c5bbd82910dc0da9d0d1f7fab8436e685644815",
+      "lines": 32
+    },
+    {
+      "alias": "text",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/i18n/fulfillment-text.ts",
+      "sha256": "3d50d78fd2d53fcd53a478ce3c6bad720c11ce961b6bd215b0e8b867b25eadb1",
+      "lines": 84
+    },
+    {
+      "alias": "fecurrency",
+      "repository": "https://github.com/jahanalem/LiliShop-frontend-angular",
+      "commit": "bc9d988472ca7e7414bed28be788ba5dd49b4ec9",
+      "path": "src/app/core/services/shop-currency.service.ts",
+      "sha256": "4a7b16745d65d0cb105420df2891691571c985173420caf0026867befee02790",
+      "lines": 32
+    },
+    {
+      "alias": "fulfillapi",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Controllers/FulfillmentController.cs",
+      "sha256": "7ca50dd5f4d1e56d34d8606102df2c2c52fd48f557e71f675be8491d801f7b46",
+      "lines": 142
+    },
+    {
+      "alias": "uow",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Repositories/UnitOfWork.cs",
+      "sha256": "04de1617fb7b9fa96f479224fca1eb1f9b7a82a8999b14e0914ec13ace1bcfc0",
+      "lines": 220
+    },
+    {
+      "alias": "seller",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Configuration/SellerProfileOptions.cs",
+      "sha256": "1980f0cca1cdaa119cbd88ecc180a2cc0ccc413dd10e972b308cc90eda57357e",
+      "lines": 38
+    },
+    {
+      "alias": "result",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.Infrastructure/Web/OperationResultHandler.cs",
+      "sha256": "a793a185c130190698af0744fddf2f622557cdb5cf994f334bd2d90c89b804cc",
+      "lines": 131
+    },
+    {
+      "alias": "dashboard",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/Filters/HangfireAuthorizationFilter.cs",
+      "sha256": "6a214885e1371139143b32295ab4f3e00fce30eadcb6375a842e7e3de850fe91",
+      "lines": 45
+    },
+    {
+      "alias": "packages",
+      "repository": "https://github.com/jahanalem/LiliShop-backend-dotnet",
+      "commit": "e595a1c7be747561b9d918d4d7403e09ae97a783",
+      "path": "Main/LiliShop.API/LiliShop.API.csproj",
+      "sha256": "263f0db3cec47f6442fc7fd861ba3b97fad533e7fcf0923be6251410c8736fde",
+      "lines": 52
+    }
+  ],
+  "testSourcesInspectedNotExecuted": [
+    {
+      "repository": "b",
+      "path": "Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs",
+      "sha256": "c37cb7f8f333ed5dd3df7bab64a88df1cd1bc8bb083522673e500fcd19a3ad0c",
+      "source": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/e595a1c7be747561b9d918d4d7403e09ae97a783/Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs",
+      "contractsReadOnly": [
+        {
+          "line": 111,
+          "contract": "ConcurrentIdenticalStartsUseOneAttemptAndNoSecretBeforeReady"
+        },
+        {
+          "line": 123,
+          "contract": "LostProviderResponseReusesKeyAndSavedPricesAcrossInstances"
+        },
+        {
+          "line": 132,
+          "contract": "KeyConflictAndOwnershipAreEnforced"
+        },
+        {
+          "line": 141,
+          "contract": "ReservationFailureRollsBackAllHoldsAndWithholdsSecret"
+        },
+        {
+          "line": 149,
+          "contract": "LocalOrderFailureAfterProviderAssociationRecoversByRetrieval"
+        },
+        {
+          "line": 159,
+          "contract": "UnknownProviderOutcomeCannotRecreateBeyondRetentionWindow"
+        },
+        {
+          "line": 165,
+          "contract": "ConcurrentSignedReceiversWorkersAndDistinctEventsProduceOneBlockedHandoff"
+        },
+        {
+          "line": 189,
+          "contract": "MismatchesNeverReleasePaidOrder"
+        },
+        {
+          "line": 213,
+          "contract": "ClaimCrashAndCommitBeforeAcknowledgementAreRecoverable"
+        },
+        {
+          "line": 225,
+          "contract": "ExpiryCancelAndLegacyEventsRequireReviewWithoutRegressingHistory"
+        },
+        {
+          "line": 236,
+          "contract": "PauseIsAuthoritativeAcrossInstancesButDoesNotStopReceipts"
+        },
+        {
+          "line": 248,
+          "contract": "LiveModeAndOrdinaryReleaseAreHardBlocked"
+        },
+        {
+          "line": 254,
+          "contract": "SqlUniqueConstraintsAndImmutableSnapshotsRejectDuplicates"
+        },
+        {
+          "line": 265,
+          "contract": "UnsupportedMinorUnitsAreRejected"
+        },
+        {
+          "line": 268,
+          "contract": "RealHttpSignatureReceiptPersistenceAndDatabaseFailureAcknowledgements"
+        },
+        {
+          "line": 304,
+          "contract": "FailureBeforeProviderAcceptanceRetainsTheSameDurableRequest"
+        },
+        {
+          "line": 311,
+          "contract": "ExpiredPreparationLeaseFencesTheOldWorkerAcrossConnections"
+        },
+        {
+          "line": 320,
+          "contract": "FailureOnSecondLineRollsBackFirstReservationAndLedger"
+        },
+        {
+          "line": 331,
+          "contract": "CancelAndExpiredHoldsNeverRegressVerifiedMoney"
+        },
+        {
+          "line": 338,
+          "contract": "SuccessAfterCancellationIsReviewAndARepeatedCancelReleasesOnlyOnce"
+        },
+        {
+          "line": 345,
+          "contract": "DurablePollerRecoversAcceptedInboxWithoutAnEnqueueAndReviewsUnknownApi"
+        },
+        {
+          "line": 353,
+          "contract": "PauseBetweenProviderRetrievalAndSecretReleaseWithholdsConfirmation"
+        },
+        {
+          "line": 370,
+          "contract": "ProviderAcceptanceThenAssociationPersistenceFailureReusesTheSameProviderObject"
+        },
+        {
+          "line": 381,
+          "contract": "LegacyStockWorkersAndVersionDowngradeCannotConsumeNewFlowOrders"
+        },
+        {
+          "line": 393,
+          "contract": "Advance"
+        }
+      ]
+    },
+    {
+      "repository": "b",
+      "path": "Main/Applications/Lili.Shop.Tests/Services/FulfillmentSqlA5Tests.cs",
+      "sha256": "e7bf95cf7def01810da9a90800ae31f7d317217755a87e90009460fa41fd73bf",
+      "source": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/e595a1c7be747561b9d918d4d7403e09ae97a783/Main/Applications/Lili.Shop.Tests/Services/FulfillmentSqlA5Tests.cs",
+      "contractsReadOnly": [
+        {
+          "line": 211,
+          "contract": "ActualA4UpgradePreservesVerifiedBlockedMoneyAndHistoricalInvoice"
+        },
+        {
+          "line": 300,
+          "contract": "A5RegressionStaleLegacyExpiryCannotReleaseVerifiedReservedUnitsTwice"
+        },
+        {
+          "line": 333,
+          "contract": "ExhaustedItemsDoNotHideHealthyProcessingOrEmail"
+        },
+        {
+          "line": 351,
+          "contract": "LateTransportAcceptanceCannotOverwriteUnknownAfterLeaseExpiry"
+        },
+        {
+          "line": 373,
+          "contract": "LeaseExpiryInsideLocalTransactionRollsBackEveryLineEffect"
+        },
+        {
+          "line": 391,
+          "contract": "ConcurrentClaimsHaveOneOwnerAndOneCompleteEffect"
+        },
+        {
+          "line": 401,
+          "contract": "ThreeLineTerminationResumesMissingLinesAndFencesOldWorker"
+        },
+        {
+          "line": 413,
+          "contract": "LocalFailureRollsBackCountersHoldLedgerAndMarker"
+        },
+        {
+          "line": 435,
+          "contract": "InvalidEvidenceBecomesPaidReviewWithoutInvoice"
+        },
+        {
+          "line": 453,
+          "contract": "CorruptCompletedEvidenceNeverDeductsAgain"
+        },
+        {
+          "line": 461,
+          "contract": "InvoiceFailureRetriesWithoutInventoryAndCommitsOneMailInstruction"
+        },
+        {
+          "line": 472,
+          "contract": "LostEmailIntentSaveRollsBackInvoiceAndNumberThenRecovers"
+        },
+        {
+          "line": 482,
+          "contract": "ExistingInvoiceProgressIsReconciledWithoutReissue"
+        },
+        {
+          "line": 490,
+          "contract": "VerifiedExpiryPauseAndDuplicateSuccessNeverReleaseConsumedStock"
+        },
+        {
+          "line": 503,
+          "contract": "TwoOrdersAdjustmentAndExpirySerializeWithoutOversell"
+        },
+        {
+          "line": 518,
+          "contract": "RepeatedInitializationWorkerControlsAndPoisonBackoffPreserveHealthyWork"
+        },
+        {
+          "line": 549,
+          "contract": "RenderFailureAndKnownRejectionRetryOneLogicalMailWithoutOtherEffects"
+        },
+        {
+          "line": 561,
+          "contract": "AmbiguousSendOrLostAcceptedPersistenceNeverAutoResends"
+        },
+        {
+          "line": 574,
+          "contract": "StalePreparationCannotSendAfterAnotherWorkerReclaims"
+        },
+        {
+          "line": 583,
+          "contract": "ConcurrentManualRetryRequiresRevisionAndAppendOnlyAudit"
+        },
+        {
+          "line": 595,
+          "contract": "SqlUniquenessAndLegacyEntryPointsProtectEffects"
+        },
+        {
+          "line": 623,
+          "contract": "RealHttpOperationsEnforceOwnerRoleReasonRevisionAndSafeCustomerStatus"
+        }
+      ]
+    },
+    {
+      "repository": "b",
+      "path": "Main/Applications/Lili.Shop.Tests/Services/RecoverySqlA6Tests.cs",
+      "sha256": "5b7da8606ba46beadef96b13a0624385ed7630e174eb5d82c93a7c46f629ae7b",
+      "source": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/e595a1c7be747561b9d918d4d7403e09ae97a783/Main/Applications/Lili.Shop.Tests/Services/RecoverySqlA6Tests.cs",
+      "contractsReadOnly": [
+        {
+          "line": 15,
+          "contract": "A6PoisonReceiptDoesNotStopHealthyReceipt"
+        },
+        {
+          "line": 41,
+          "contract": "A6LegacyHoldSaveFailureRollsBackCountersAndLedgerBeforeRetry"
+        }
+      ]
+    },
+    {
+      "repository": "b",
+      "path": "Main/Applications/Lili.Shop.Tests/Services/FastCheckoutProcessingSqlTests.cs",
+      "sha256": "b78f350ffabe0d3f553f308733f699629ab0e08e01afd33d4274a27c048af291",
+      "source": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/e595a1c7be747561b9d918d4d7403e09ae97a783/Main/Applications/Lili.Shop.Tests/Services/FastCheckoutProcessingSqlTests.cs",
+      "contractsReadOnly": [
+        {
+          "line": 25,
+          "contract": "ReceiptAndVerifiedHandoffWakeWorkersOnlyAfterTheirDurableCommits"
+        },
+        {
+          "line": 56,
+          "contract": "LostWakeUpCannotLoseReceiptOrRollBackVerifiedPaymentAndSweepStillRecovers"
+        },
+        {
+          "line": 74,
+          "contract": "UnsupportedVersionIsQuarantinedWithoutQueuingFastProcessing"
+        },
+        {
+          "line": 85,
+          "contract": "DevelopmentMailCutoverPreservesOlderPendingWorkWhileSendingApprovedWork"
+        },
+        {
+          "line": 112,
+          "contract": "RealSqlJobQueueCompletesPaymentFulfillmentAndMailWithoutWaitingForMinuteSchedules"
+        }
+      ]
+    },
+    {
+      "repository": "b",
+      "path": "Main/Applications/Lili.Shop.Tests/Services/SmtpInvoiceMailTransportTests.cs",
+      "sha256": "d184891398f75e75bd3fd7781af685e4712a835055d5579de48fe4b9fd7efd17",
+      "source": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/e595a1c7be747561b9d918d4d7403e09ae97a783/Main/Applications/Lili.Shop.Tests/Services/SmtpInvoiceMailTransportTests.cs",
+      "contractsReadOnly": [
+        {
+          "line": 29,
+          "contract": "SendsPreparedPdfThroughTlsSmtpWithOperationCorrelation"
+        },
+        {
+          "line": 53,
+          "contract": "MissingConfigurationRejectsBeforeTransport"
+        },
+        {
+          "line": 63,
+          "contract": "InvalidOrMultipleRecipientsRejectBeforeTransport"
+        },
+        {
+          "line": 72,
+          "contract": "ExplicitNegativeSmtpResponseRemainsRetryableRejection"
+        },
+        {
+          "line": 82,
+          "contract": "UncertainSendDoesNotFallbackOrPretendToBeRejected"
+        },
+        {
+          "line": 95,
+          "contract": "CancellationBeforeSendMakesNoTransportCall"
+        },
+        {
+          "line": 104,
+          "contract": "ApplicationRegistrationUsesSmtpForDurableInvoicesAndOtherEmail"
+        }
+      ]
+    },
+    {
+      "repository": "b",
+      "path": "Main/Applications/Lili.Shop.Tests/Services/InvoiceServiceTests.cs",
+      "sha256": "c2165de26adb9ea8c6eb9b1e8ae9b59621866f6fe51197d0ab5a6b1c5f1906a3",
+      "source": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/e595a1c7be747561b9d918d4d7403e09ae97a783/Main/Applications/Lili.Shop.Tests/Services/InvoiceServiceTests.cs",
+      "contractsReadOnly": [
+        {
+          "line": 140,
+          "contract": "CreateInvoiceForOrderAsync_BuildsImmutableSnapshot_FromPaidOrder"
+        },
+        {
+          "line": 183,
+          "contract": "CreateInvoiceForOrderAsync_ZeroesTaxFields_ForVatReadiness"
+        },
+        {
+          "line": 203,
+          "contract": "CreateInvoiceForOrderAsync_IsIdempotent_WhenInvoiceAlreadyExists"
+        },
+        {
+          "line": 219,
+          "contract": "CreateInvoiceForOrderAsync_EnqueuesDeliveryEmail_OnNewMint"
+        },
+        {
+          "line": 236,
+          "contract": "CreateInvoiceForOrderAsync_DoesNotEnqueueEmail_WhenAllocationFails"
+        },
+        {
+          "line": 249,
+          "contract": "CreateInvoiceForOrderAsync_AllocatesSequentialNumbers_AcrossOrders"
+        },
+        {
+          "line": 261,
+          "contract": "CreateInvoiceForOrderAsync_ReturnsFailureAndDoesNotThrow_WhenAllocationFails"
+        },
+        {
+          "line": 325,
+          "contract": "GetInvoiceForOrderForCurrentUserAsync_ReturnsInvoice_ForOwnOrder"
+        },
+        {
+          "line": 338,
+          "contract": "GetInvoiceForOrderForCurrentUserAsync_ReturnsNoData_ForAnotherUsersOrder"
+        },
+        {
+          "line": 350,
+          "contract": "GetInvoiceForOrderForCurrentUserAsync_ReturnsNoData_WhenNoInvoice"
+        },
+        {
+          "line": 358,
+          "contract": "GetInvoicesForAdminAsync_ReturnsPagedSummaries_NewestFirst"
+        },
+        {
+          "line": 372,
+          "contract": "GetInvoicesForAdminAsync_FiltersBySearchTerm"
+        },
+        {
+          "line": 385,
+          "contract": "GetInvoiceByIdForAdminAsync_ReturnsDetail_OrNotFound"
+        },
+        {
+          "line": 399,
+          "contract": "GetInvoicePdfForOrderForCurrentUserAsync_RendersPdf_ForOwnOrder"
+        },
+        {
+          "line": 414,
+          "contract": "GetInvoicePdfForOrderForCurrentUserAsync_ReturnsNoData_ForAnotherUsersOrder"
+        },
+        {
+          "line": 424,
+          "contract": "GetInvoicePdfForAdminAsync_RendersPdf_OrNotFound"
+        },
+        {
+          "line": 438,
+          "contract": "ReconcileMissingInvoicesAsync_IssuesOnlyForUninvoicedPaidOrders"
+        }
+      ]
+    },
+    {
+      "repository": "b",
+      "path": "Main/Applications/Lili.Shop.Tests/Services/AzureSandboxCheckoutTests.cs",
+      "sha256": "e3d0e3a0b42b300bc50105074537191bac895a026c95a8ec100afd77f802b82d",
+      "source": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/e595a1c7be747561b9d918d4d7403e09ae97a783/Main/Applications/Lili.Shop.Tests/Services/AzureSandboxCheckoutTests.cs",
+      "contractsReadOnly": [
+        {
+          "line": 47,
+          "contract": "ExactAzureOptInAdmitsTestCheckoutButDoesNotEnableProcessingOrEmail"
+        },
+        {
+          "line": 86,
+          "contract": "MissingOrMismatchedDeploymentEvidenceRejectsCheckoutAndWorkers"
+        },
+        {
+          "line": 127,
+          "contract": "ProcessingAndMailRequireTheirAzureOptInsAndCannotBorrowDevelopmentFlags"
+        },
+        {
+          "line": 141,
+          "contract": "MailOptOutDoesNotOpenSqlOrCallPreparationOrTransport"
+        },
+        {
+          "line": 156,
+          "contract": "ProviderStillRejectsLivePaymentsBeforeAnyNetworkCall"
+        },
+        {
+          "line": 166,
+          "contract": "PaymentConfigurationReturnsOnlyTheSelectedPublicKeyWithoutOpeningSql"
+        },
+        {
+          "line": 183,
+          "contract": "PaymentConfigurationCanReuseThisDeploymentsExistingLegacyPublicSetting"
+        },
+        {
+          "line": 196,
+          "contract": "MissingOrMalformedPublicConfigurationIsNotDisclosed"
+        },
+        {
+          "line": 205,
+          "contract": "LiveOrUnapprovedDeploymentCannotPublishItsPaymentConfiguration"
+        }
+      ]
+    },
+    {
+      "repository": "f",
+      "path": "src/app/features/user-area/checkout/checkout.routes.spec.ts",
+      "sha256": "ac9da67ccbadaa63e0df007bf5770fc99b93c52637b2ed10575bd835331f829d",
+      "source": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/bc9d988472ca7e7414bed28be788ba5dd49b4ec9/src/app/features/user-area/checkout/checkout.routes.spec.ts",
+      "contractsReadOnly": [
+        {
+          "line": 98,
+          "contract": "accepts the payment component navigation with checkout query and no state.order"
+        },
+        {
+          "line": 112,
+          "contract": "opens and reloads the direct status URL without preparing or confirming payment"
+        },
+        {
+          "line": 133,
+          "contract": "ignores a claimed router success and waits for the server status"
+        },
+        {
+          "line": 145,
+          "contract": "renders review from the server without claiming payment received"
+        },
+        {
+          "line": 167,
+          "contract": "handles a direct status URL without a checkout identity without sending payment requests"
+        },
+        {
+          "line": 175,
+          "contract": "keeps the production parent authentication guard for anonymous direct visits"
+        }
+      ]
+    },
+    {
+      "repository": "f",
+      "path": "src/app/features/user-area/checkout/checkout-success/checkout-success.component.spec.ts",
+      "sha256": "fd7755d7081574c79718a99942b8554af9a4ee39058e2394d0531b312c778f3d",
+      "source": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/bc9d988472ca7e7414bed28be788ba5dd49b4ec9/src/app/features/user-area/checkout/checkout-success/checkout-success.component.spec.ts",
+      "contractsReadOnly": [
+        {
+          "line": 18,
+          "contract": "renders received only after server verification"
+        },
+        {
+          "line": 19,
+          "contract": "does not claim payment from a success route"
+        },
+        {
+          "line": 20,
+          "contract": "renders review and suppresses success"
+        },
+        {
+          "line": 21,
+          "contract": "reloads a checkout using its durable query identity"
+        },
+        {
+          "line": 22,
+          "contract": "handles a missing identity without trusting navigation state"
+        },
+        {
+          "line": 23,
+          "contract": "shows uncertainty on server failure"
+        },
+        {
+          "line": 27,
+          "contract": "automatically renders completed inventory and accepted email from server updates"
+        },
+        {
+          "line": 45,
+          "contract": "does not overlap an in-flight progress request"
+        },
+        {
+          "line": 52,
+          "contract": "manual refresh replaces the existing progress timer"
+        },
+        {
+          "line": 58,
+          "contract": "cancels progress requests and timers when leaving the page"
+        },
+        {
+          "line": 64,
+          "contract": "bounds automatic refresh while keeping manual refresh available"
+        },
+        {
+          "line": 69,
+          "contract": "keeps payment verification when a later progress read fails"
+        }
+      ]
+    },
+    {
+      "repository": "f",
+      "path": "src/app/core/services/checkout-payment-config.spec.ts",
+      "sha256": "05404c0cd1774880b6240feb7ba9e4851ec2dc9f33fbc664c8d5afa665a989bd",
+      "source": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/bc9d988472ca7e7414bed28be788ba5dd49b4ec9/src/app/core/services/checkout-payment-config.spec.ts",
+      "contractsReadOnly": [
+        {
+          "line": 10,
+          "contract": "reads the public key from the same backend without starting or confirming a checkout"
+        }
+      ]
+    },
+    {
+      "repository": "f",
+      "path": "src/app/features/user-area/checkout/checkout-payment/checkout-payment.rendered-a4.spec.ts",
+      "sha256": "cfbd6e2aded74530742b7d6a5a454e019378e3b0e720943323726026d8f8d423",
+      "source": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/bc9d988472ca7e7414bed28be788ba5dd49b4ec9/src/app/features/user-area/checkout/checkout-payment/checkout-payment.rendered-a4.spec.ts",
+      "contractsReadOnly": [
+        {
+          "line": 36,
+          "contract": "uses the server-selected public key before mounting Stripe"
+        },
+        {
+          "line": 41,
+          "contract": "waits for deployment configuration even when Stripe.js is already loaded"
+        },
+        {
+          "line": 47,
+          "contract": "keeps the form disabled when server configuration fails without falling back to a build-time key"
+        },
+        {
+          "line": 57,
+          "contract": "cancels configuration loading when the checkout is destroyed"
+        },
+        {
+          "line": 62,
+          "contract": "renders a disabled submit while preparation is pending and ignores repeated clicks"
+        },
+        {
+          "line": 70,
+          "contract": "waits for confirmation authorization and never navigates based on browser success"
+        },
+        {
+          "line": 76,
+          "contract": "renders paused starts without confirmation"
+        },
+        {
+          "line": 80,
+          "contract": "restores status on reload without automatically charging"
+        },
+        {
+          "line": 84,
+          "contract": "retains uncertainty and exposes no secret after server error"
+        },
+        {
+          "line": 88,
+          "contract": "observes server verification beyond the first thirty seconds"
+        },
+        {
+          "line": 97,
+          "contract": "keeps submitted payment pending without another confirmation or paid claim"
+        },
+        {
+          "line": 110,
+          "contract": "mounts card fields when asynchronously loaded Stripe.js becomes ready"
+        },
+        {
+          "line": 119,
+          "contract": "does not mount deferred card fields after the checkout is destroyed"
+        },
+        {
+          "line": 125,
+          "contract": "navigates only when server status is PaymentVerified"
+        }
+      ]
+    }
+  ]
+}
