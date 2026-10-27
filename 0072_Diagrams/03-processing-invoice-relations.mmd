@@ -1,0 +1,30 @@
+erDiagram
+    FulfillmentHandoffs ||--o| FulfillmentExecutions : "HandoffId primary FK"
+    Invoices o|--o| FulfillmentExecutions : "InvoiceId nullable unique"
+    FulfillmentExecutions ||--o| InvoiceEmailWork : "HandoffId unique"
+    Invoices ||--o| InvoiceEmailWork : "InvoiceId unique"
+    Invoices ||--o{ InvoiceLines : "InvoiceId"
+    FulfillmentHandoffs {
+        guid Id PK
+        string State
+    }
+    FulfillmentExecutions {
+        guid HandoffId PK,FK
+        string State
+        int InvoiceId FK
+    }
+    InvoiceEmailWork {
+        guid Id PK
+        guid HandoffId FK
+        int InvoiceId FK
+    }
+    Invoices {
+        int Id PK
+        int OrderId FK
+        string Currency
+    }
+    InvoiceLines {
+        int Id PK
+        int InvoiceId FK
+        decimal LineTotalGross
+    }

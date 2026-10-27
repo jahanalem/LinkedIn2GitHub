@@ -1,0 +1,13 @@
+flowchart TB
+    Receipt["Stored inbox receipt"] -. "mapped facts" .-> Compare["Compare saved payment identity"]
+    Compare -->|All required checks agree| Purchase["Expose purchase links"]
+    Compare -->|Missing or conflicting| Unresolved["Unresolved association"]
+    Order["Saved order evidence reference"] -. "candidate only" .-> InvoiceCheck["Check real matching invoice"]
+    InvoiceCheck -->|Matches saved evidence| Evidence["Expose evidence link"]
+    InvoiceCheck -->|Cannot confirm| Missing["Evidence unavailable"]
+    classDef evidence fill:#f1ecfb,stroke:#7759a0,color:#483264
+    classDef check fill:#e7f6f1,stroke:#287a62,color:#174c3d
+    classDef attention fill:#fff3dd,stroke:#a66a20,color:#6c4518
+    class Receipt,Order evidence
+    class Compare,Purchase,InvoiceCheck,Evidence check
+    class Unresolved,Missing attention

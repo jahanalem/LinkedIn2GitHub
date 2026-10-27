@@ -1,0 +1,16 @@
+flowchart TB
+    Admin["SuperAdmin browser"] --> UI["Angular operations views"]
+    UI --> Client["Angular HTTP service"]
+    Client --> Guard["Server authentication and role check"]
+    Guard --> API["API controller"]
+    API --> Read["Read service"]
+    Read --> SQL[("Existing SQL evidence")]
+    SQL --> Read
+    Read --> DTO["Explicit response DTOs"]
+    DTO --> UI
+    classDef browser fill:#eaf2ff,stroke:#365f9d,color:#163557
+    classDef server fill:#e7f6f1,stroke:#287a62,color:#174c3d
+    classDef data fill:#f1ecfb,stroke:#7759a0,color:#483264
+    class Admin,UI,Client browser
+    class Guard,API,Read,DTO server
+    class SQL data

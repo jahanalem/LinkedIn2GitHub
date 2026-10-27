@@ -1,0 +1,25 @@
+erDiagram
+    OrderItems ||--o| FulfillmentLines : "OrderItemId primary FK"
+    FulfillmentExecutions ||--o{ FulfillmentLines : "HandoffId"
+    InventoryReservations ||--o| FulfillmentLines : "ReservationId unique"
+    InventoryTransactions ||--o| FulfillmentLines : "DeductionId unique"
+    OrderItems {
+        int Id PK
+        int Quantity
+    }
+    FulfillmentLines {
+        int OrderItemId PK,FK
+        int ReservationId FK
+        int DeductionId FK
+    }
+    FulfillmentExecutions {
+        guid HandoffId PK
+    }
+    InventoryReservations {
+        int Id PK
+        int Quantity
+    }
+    InventoryTransactions {
+        int Id PK
+        int Delta
+    }

@@ -8,6 +8,14 @@ Topics include **web development**, **clean code**, and **project updates**. Fee
 ---
 ## 📚 Articles:
 
+### 72. Building Admin Operations Views for Checkout and Order Recovery in LiliShop
+
+How read-only admin views connect checkout, payment events, saved order money, inventory completion and invoice email. Covers SQL evidence, API contracts, Angular navigation and validation limits.
+
+[Read More](0072_Building_Admin_Operations_Views_for_Checkout_and_Order_Recovery_in_LiliShop.md)
+
+---
+
 ### 71. Testing and Hardening Checkout and Order Recovery in LiliShop
 
 How LiliShop keeps payment recovery moving, commits legacy stock atomically and validates the real customer payment journey. Covers browser timing, Stripe versions, SendGrid-first/SMTP fallback scope, restore evidence and remaining release decisions.

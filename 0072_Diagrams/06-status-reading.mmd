@@ -1,0 +1,15 @@
+flowchart TB
+    Paid["Payment verification recorded"] --> Read["Read current processing separately"]
+    Read --> Missing["No execution record"]
+    Read --> Partial["Processing with remaining lines"]
+    Read --> Done["Processing Complete"]
+    Done --> Mail["Read mail outcome separately"]
+    Mail --> Accepted["Accepted by provider"]
+    Mail --> Unknown["Unknown delivery"]
+    Unknown --> Investigate["Investigate without automatic resend"]
+    classDef good fill:#e7f6f1,stroke:#287a62,color:#174c3d
+    classDef neutral fill:#eaf2ff,stroke:#365f9d,color:#163557
+    classDef attention fill:#fff3dd,stroke:#a66a20,color:#6c4518
+    class Paid,Done,Accepted good
+    class Read,Mail neutral
+    class Missing,Partial,Unknown,Investigate attention

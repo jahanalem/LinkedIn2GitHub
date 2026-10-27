@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant View as List view
+    participant Client as Angular service
+    participant API as API controller
+    participant Reader as Read service
+    participant SQL as SQL tables
+    View->>View: Debounce and update URL
+    View->>Client: list with kind and query
+    Client->>API: GET processing filters
+    Note over API: SuperAdmin read
+    API->>Reader: WorkAsync with token
+    Reader->>SQL: Count matching rows
+    SQL-->>Reader: Count
+    Reader->>SQL: Sort and page projection
+    SQL-->>Reader: Selected stored fields
+    Reader-->>API: Paged WorkRow DTOs
+    API-->>Client: JSON response
+    Client-->>View: Observable result
+    View->>View: Update row signals

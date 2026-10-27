@@ -1,0 +1,295 @@
+{
+  "date": "2026-10-27",
+  "repositories": {
+    "backend": {
+      "commit": "a0fda215359d1200a3895e255e2860b83a3b0548",
+      "relevantLocalChanges": false,
+      "githubCommitAvailabilityVerified": true,
+      "files": [
+        {
+          "path": "Main/LiliShop.Application/DTOs/Operations/OperationsDtos.cs",
+          "sha256": "a7c65e9521f15903e4ee683dc3d9d995411c0b0a60a378397a93e37ae2a38b04",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Application/DTOs/Operations/OperationsDtos.cs"
+        },
+        {
+          "path": "Main/LiliShop.Infrastructure/Checkout/AdminOperationsReader.cs",
+          "sha256": "eac81efbd36082ab47f16d77f8568467ebf8949d9f19a8f5d81cc1e3e6a11a15",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Infrastructure/Checkout/AdminOperationsReader.cs"
+        },
+        {
+          "path": "Main/LiliShop.API/Controllers/OperationsController.cs",
+          "sha256": "139d4bfa6f8889f189bf79829bee2e130dcacdb8d2d5ea2b250874d66b33c2a4",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.API/Controllers/OperationsController.cs"
+        },
+        {
+          "path": "Main/LiliShop.API/Controllers/BaseApiController.cs",
+          "sha256": "87deb7e593ef699d840a6e0d96c8aa21435c94e0fba6aab2144831f6d3d334c8",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.API/Controllers/BaseApiController.cs"
+        },
+        {
+          "path": "Main/LiliShop.API/Controllers/FulfillmentController.cs",
+          "sha256": "7ca50dd5f4d1e56d34d8606102df2c2c52fd48f557e71f675be8491d801f7b46",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.API/Controllers/FulfillmentController.cs"
+        },
+        {
+          "path": "Main/LiliShop.API/Extensions/ApplicationServiceExtensions.cs",
+          "sha256": "1ef413e07fa93ded1b00490991fdea1618c59ba7fe2aa77903e86f90d813a609",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.API/Extensions/ApplicationServiceExtensions.cs"
+        },
+        {
+          "path": "Main/LiliShop.Infrastructure/Data/ShopDbContext.cs",
+          "sha256": "de84070f1dad9003e246181cc84e9ab24c6eed5e0e25b27a00e4cf337ab2525e",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Infrastructure/Data/ShopDbContext.cs"
+        },
+        {
+          "path": "Main/LiliShop.Infrastructure/Data/Config/CheckoutConfiguration.cs",
+          "sha256": "527b424bfc883711a08363e0776f6980a66be3c0a68abf3cf48ad92727ab9e70",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Infrastructure/Data/Config/CheckoutConfiguration.cs"
+        },
+        {
+          "path": "Main/LiliShop.Infrastructure/Data/Config/FulfillmentConfiguration.cs",
+          "sha256": "736ed88034f90a451cf6accba5e27e181ac0543c419b95f2c36f45c7b281a306",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Infrastructure/Data/Config/FulfillmentConfiguration.cs"
+        },
+        {
+          "path": "Main/LiliShop.Infrastructure/Data/Config/OrderConfiguration.cs",
+          "sha256": "459af14698579f6076fc1f39a257c5e52533ef302ee7cda4d0873dad07aa101f",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Infrastructure/Data/Config/OrderConfiguration.cs"
+        },
+        {
+          "path": "Main/LiliShop.Infrastructure/Data/Config/InvoiceConfiguration.cs",
+          "sha256": "48bb491dd5dec3ebbf0f28a73353e3da6a182f2b22389fa9b0283d502277a397",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Infrastructure/Data/Config/InvoiceConfiguration.cs"
+        },
+        {
+          "path": "Main/LiliShop.Infrastructure/Data/Config/InvoiceLineConfiguration.cs",
+          "sha256": "de04d56186f9bbcc98d36d849f201d41884ddaeb64968b2960d155e6cdcb9a1a",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Infrastructure/Data/Config/InvoiceLineConfiguration.cs"
+        },
+        {
+          "path": "Main/LiliShop.Domain/Entities/Checkout/CheckoutRecords.cs",
+          "sha256": "e2faffda8a003b0bd622721179f0b608e5690a948f3968b5a9ec338ddb7f3861",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Domain/Entities/Checkout/CheckoutRecords.cs"
+        },
+        {
+          "path": "Main/LiliShop.Domain/Entities/Checkout/FulfillmentRecords.cs",
+          "sha256": "8412ef4acd747108a3dfff523d8d0c3304c050e0d73c1d91af06b648ce362a3b",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Domain/Entities/Checkout/FulfillmentRecords.cs"
+        },
+        {
+          "path": "Main/LiliShop.Domain/Entities/OrderAggregate/Order.cs",
+          "sha256": "f2b1f148d19eb6b7057f0e74353f76e8845473ddcde3e9b2a544938a39e4d994",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Domain/Entities/OrderAggregate/Order.cs"
+        },
+        {
+          "path": "Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs",
+          "sha256": "4bf4bfcdcfc4768456c6a94bcec78ad5780b06aa145a643f61b74c1f95668346",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs"
+        },
+        {
+          "path": "Main/Applications/Lili.Shop.Tests/Services/AdminOperationsSqlTests.cs",
+          "sha256": "75f3e385986a6c55b54fc9938450fd9a17709bd3311c0a647c3f8632d6599190",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/Applications/Lili.Shop.Tests/Services/AdminOperationsSqlTests.cs"
+        },
+        {
+          "path": "Main/Applications/Lili.Shop.Tests/Services/RecoverySqlA6Restore.cs",
+          "sha256": "efd85356b214984d995bb3b887538971be6dafcaf0c05d265e26449266f5a541",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-backend-dotnet/blob/a0fda215359d1200a3895e255e2860b83a3b0548/Main/Applications/Lili.Shop.Tests/Services/RecoverySqlA6Restore.cs"
+        }
+      ]
+    },
+    "frontend": {
+      "commit": "017892e5977651c602c79115dc56cee3609175d7",
+      "relevantLocalChanges": false,
+      "githubCommitAvailabilityVerified": true,
+      "files": [
+        {
+          "path": "src/app/shared/models/operations.ts",
+          "sha256": "01e73e58ecfdf76ba1d4a23391c5477f663fa8f41e627615246f16685c139708",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/shared/models/operations.ts"
+        },
+        {
+          "path": "src/app/core/services/operations.service.ts",
+          "sha256": "5b1284c1adac2c7037f7981950f5152b5a917246be1914888ef904eb1d484d40",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/core/services/operations.service.ts"
+        },
+        {
+          "path": "src/app/core/services/fulfillment.service.ts",
+          "sha256": "97408a3b8a22dc514ee6ccd55890bbbb64c899fbb5fe317bee5cb63dd9128601",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/core/services/fulfillment.service.ts"
+        },
+        {
+          "path": "src/app/core/i18n/operations-text.ts",
+          "sha256": "39e02feba789ce871e77cdf2f135bea2efa3910fc7c5a80ac1cf0dc60414c1ad",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/core/i18n/operations-text.ts"
+        },
+        {
+          "path": "src/app/core/interceptors/local-error-handling.ts",
+          "sha256": "ffb7429f7bed89fd86e561b52db842df72af92ad712581aad7028d05712af46b",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/core/interceptors/local-error-handling.ts"
+        },
+        {
+          "path": "src/app/core/interceptors/error.interceptor.ts",
+          "sha256": "5d6e8af03e4c9b0bc3c16344f591164afe6593a47a4153c94248360ba2f98aa6",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/core/interceptors/error.interceptor.ts"
+        },
+        {
+          "path": "src/app/core/interceptors/jwt.interceptor.ts",
+          "sha256": "710c498cf284e26bcce02fb6f4c6d552e9fb2c573dafd3395f5c77e33fed1247",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/core/interceptors/jwt.interceptor.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/admin.routes.ts",
+          "sha256": "1b1cc84c8ba9dc69701d5e28ed57d399a10d2f1afa10a3b46e29c8dedfd685ca",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/admin.routes.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/admin.component.ts",
+          "sha256": "b5bf0cd0ee4a48ea44e8892d6533d08ae15654b9a491edc2d24fd4b4dec9c4eb",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/admin.component.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/admin.component.html",
+          "sha256": "3ca0b59250a5795439df10bd03a963a0f14d3b33ee8cdf3188c72f00953f4a93",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/admin.component.html"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/fulfillment/fulfillment.component.ts",
+          "sha256": "805964e34f4bd8e4960ddc7020a06f7f7b826a3b06a640caf75a70ec66703cdc",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/fulfillment/fulfillment.component.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/fulfillment/fulfillment.routes.ts",
+          "sha256": "0879f29e4501cd036c47f9ec9585cb998d8c216a00f16cafa5fbefca8762bd03",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/fulfillment/fulfillment.routes.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/fulfillment/fulfillment.routes.spec.ts",
+          "sha256": "bd91fd451dca0827ca403a19690b05a2c6566a1274f5c79074434c0c8c03b822",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/fulfillment/fulfillment.routes.spec.ts"
+        },
+        {
+          "path": "src/app/core/guards/auth.guard.ts",
+          "sha256": "cc2fb2e91299163ab9db818c24769086ca08406dab4a738b885e007c84cc2e34",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/core/guards/auth.guard.ts"
+        },
+        {
+          "path": "src/app/core/i18n/translation.service.ts",
+          "sha256": "d9d81aef79c9bbe9dfa110c3dec95136b154466161c2b6441c7ae1e57d9381d1",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/core/i18n/translation.service.ts"
+        },
+        {
+          "path": "src/app/shared/currency.ts",
+          "sha256": "030dcffd2d0a4a6e17620181983ce626c702c9481748730c49db03297d2e55e3",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/shared/currency.ts"
+        },
+        {
+          "path": "src/app/shared/components/nav-bar/nav-bar.component.spec.ts",
+          "sha256": "c67e45ec15d2600bca232685334cec3dbc314755089df79aee67bec647730f06",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/shared/components/nav-bar/nav-bar.component.spec.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/product-types/product-types.component.spec.ts",
+          "sha256": "54debb8a88e117cd1cb4c006802f07a2b5eb31fefa2fa9022144c528478ddb55",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/product-types/product-types.component.spec.ts"
+        },
+        {
+          "path": "src/app/core/interceptors/local-error-handling.spec.ts",
+          "sha256": "e1b8b9ca660ec8811987ca0c90238be26ecc2f3972a05d6eece9e230353038a8",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/core/interceptors/local-error-handling.spec.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/operations/operations-controls.component.ts",
+          "sha256": "2b5604eace8c6a5e9bf78eaf67eed81c2c0021b4492e205a196bca4c0f709f6a",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/operations/operations-controls.component.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/operations/operations-detail.component.html",
+          "sha256": "0df5c79ce3aaf3f64ad8ff929b213f425d5eeec0c9e9da9c98359662ccd23c8c",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/operations/operations-detail.component.html"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/operations/operations-detail.component.ts",
+          "sha256": "7573d7afe152598fcb6ecd8d9aecdd92a44df2a4c6871d4de4c3e2fa431f23ac",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/operations/operations-detail.component.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/operations/operations-list.component.html",
+          "sha256": "34d85f066d718d4bc9a8b73a05992f6d43df9e9aa22416605e50f4f137a43cc7",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/operations/operations-list.component.html"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/operations/operations-list.component.ts",
+          "sha256": "bec67bf7a5ea63f8f6350b68e2ef906f7d645f1b9b38ce722945425e19ce8738",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/operations/operations-list.component.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/operations/operations-ui.ts",
+          "sha256": "323595e6b7c7e7c055686040acbe1a46777476730bd3de3f46dcb256f4cb22c4",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/operations/operations-ui.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/operations/operations.routes.spec.ts",
+          "sha256": "15df322c710c274d21ac1b43d45ec351f1eba61845b87e9ff78cdcd4625f3e0b",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/operations/operations.routes.spec.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/operations/operations.routes.ts",
+          "sha256": "1e46b5abe23715fd0a9ebe237daadc1e326dc5ec8dab105ff223adbaca37580b",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/operations/operations.routes.ts"
+        },
+        {
+          "path": "src/app/features/admin-area/admin/operations/operations.scss",
+          "sha256": "4d4febdd52d0470e57caeafa1faa72cede734a9dbd111649f202850cb7e21dd8",
+          "committedContentMatches": true,
+          "url": "https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/operations/operations.scss"
+        }
+      ]
+    }
+  }
+}

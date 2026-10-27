@@ -1,0 +1,32 @@
+erDiagram
+    CheckoutSessions ||--o| CheckoutPaymentAttempts : "CheckoutId unique"
+    Orders o|--o| CheckoutSessions : "OrderId nullable unique"
+    CheckoutPaymentAttempts o|--o| Orders : "CheckoutAttemptId nullable unique"
+    Orders o|--o{ OrderItems : "OrderId nullable shadow FK"
+    Orders ||--o| FulfillmentHandoffs : "OrderId unique"
+    CheckoutPaymentAttempts ||--o| FulfillmentHandoffs : "AttemptId unique"
+    CheckoutSessions {
+        guid Id PK
+        int OrderId FK
+        string State
+    }
+    CheckoutPaymentAttempts {
+        guid Id PK
+        guid CheckoutId FK
+        datetimeoffset VerifiedAt
+    }
+    Orders {
+        int Id PK
+        guid CheckoutAttemptId FK
+        string Currency
+    }
+    OrderItems {
+        int Id PK
+        int OrderId FK
+        int Quantity
+    }
+    FulfillmentHandoffs {
+        guid Id PK
+        guid AttemptId FK
+        int OrderId FK
+    }
