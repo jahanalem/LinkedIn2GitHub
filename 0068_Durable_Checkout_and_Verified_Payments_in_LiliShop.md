@@ -2,8 +2,6 @@
 
 Later companion: [Testing and Hardening Checkout and Order Recovery](0070_Testing_and_Hardening_Checkout_and_Order_Recovery_in_LiliShop.md) explains subsequent inbox and inventory hardening, browser/provider integration, current mail-path scope and release evidence. This article keeps its original implementation and validation boundary.
 
-# LiliShop checkout · Following one 65 EUR purchase
-
 ## If you only read one page
 
 A customer buys two units at 30 EUR each and pays 5 EUR for shipping. They click to pay 65 EUR, then lose the connection. SQL Server knows what the shop saved. Stripe knows what happened to the card payment. Neither system can undo the other’s work. LiliShop needs enough evidence to resume the same purchase and find out whether the customer paid.
