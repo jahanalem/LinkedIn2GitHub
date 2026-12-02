@@ -2,34 +2,88 @@
 
 Later companion: [Testing and Hardening Checkout and Order Recovery](0070_Testing_and_Hardening_Checkout_and_Order_Recovery_in_LiliShop.md) explains subsequent inbox and inventory hardening, browser/provider integration, current mail-path scope and release evidence. This article keeps its original implementation and validation boundary.
 
-## A customer should pay for one saved purchase
+# LiliShop checkout · Following one 65 EUR purchase
 
-A customer selects two items at 30 EUR each and chooses shipping for 5 EUR. The agreement is simple: **60 + 5 = 65 EUR**. A reliable checkout must preserve that agreement even when the browser, payment provider or application stops responding.
+## If you only read one page
 
-The difficult part is that SQL Server and Stripe cannot share one database transaction. A transaction groups local database changes so they either all commit or all roll back. A Stripe request is a separate network operation. The provider can accept it while the application loses the response. A browser can disappear while an accepted payment continues elsewhere.
+A customer buys two units at 30 EUR each and pays 5 EUR for shipping. They click to pay 65 EUR, then lose the connection. SQL Server knows what the shop saved. Stripe knows what happened to the card payment. Neither system can undo the other’s work. LiliShop needs enough evidence to resume the same purchase and find out whether the customer paid.
 
-Consider these **failure scenarios**. They explain the risks; they are not claims about confirmed production incidents.
+First, the shop saves the purchase and its price. Second, it asks Stripe to prepare the payment after the SQL transaction ends, using the same key if it has to retry. Third, it checks Stripe’s signature and saves the receipt before acknowledging delivery. Fourth, a worker checks the amount requested and received, currency, account, mode, purchase details and stock reservations before recording the payment. Fifth, the same commit saves a separate, blocked instruction for fulfillment.
 
-| Failure scenario | What can go wrong for the 65 EUR purchase |
-| --- | --- |
-| Confirmation races ahead of saving an order | Money succeeds before the application has a complete order or stock holds to associate with it. |
-| Stripe accepts a request, then the connection times out | A retry with a new identity can create another payment object for the same purchase. |
-| Double-clicks or concurrent requests | Two application instances can both believe they are creating the first order. Disabling a browser button alone cannot protect SQL. |
-| Repeated or reordered webhook events | An old failure can arrive after success. Another success message can repeat work that already committed. |
-| The process crashes between receipt, financial write and acknowledgement | An accepted message can be lost, or a completed financial change can run again after restart. |
-| Amount, currency or association is wrong | A payment for 6.50 EUR, 65 USD or another order must not release this 65 EUR purchase. |
+**CheckoutSessions** stores the buyer, request identity, agreed purchase, expiry, state and eventual order link. **CheckoutPaymentAttempts** stores the expected money, Stripe account and mode, create key, temporary work claim, Stripe payment ID and verification evidence. **PaymentInbox** stores signed-event identifiers, selected payment facts and the worker’s progress. **FulfillmentHandoffs** links a verified attempt to its order so fulfillment has one instruction to pick up. **CheckoutControls** holds the shared settings for enabling and pausing starts. **CheckoutControlAudits** records who changed those settings, when and why.
 
-Success means that repeating one logical start request reuses its saved checkout and payment attempt. The paid money must match the saved purchase, including its currency and stock binding. Accepted messages and unfinished work must survive a process interruption. A browser's success message must never serve as the financial proof.
+**Orders.PaymentFlowVersion** distinguishes older orders from orders created by this flow. **Orders.CheckoutAttemptId** connects a new order to its payment attempt. **InventoryReservations.CheckoutAttemptId** identifies the stock held for that attempt. Older orders keep version zero and older rows keep their empty attempt links.
 
-There is one further boundary: receiving money and delivering the purchase are different jobs. **Fulfillment** means the downstream work that turns a verified purchase into stock deduction, invoice, email and dispatch. This implementation completes the financial verification protocol and creates a durable, blocked fulfillment handoff. It does not yet contain the safe consumer that performs that downstream work. Ordinary and live checkout therefore remain closed.
+In the version documented here, a signed-in buyer with a confirmed email can use the isolated test flow. The shop can resume the purchase, reserve both units, verify the 65 EUR and record the handoff. Ordinary checkout stays closed because no worker consumes that handoff to deduct stock, invoice, email or dispatch the order. The release also needs real Stripe sandbox evidence, a transition plan for older clients and payments, and a capacity test of the shared SQL lock.
 
-## The solution from the top down
+If you are a developer, start with sections 3–5. If you are an operator, start with sections 7 and 9. If you are tracing a bug, start with sections 6 and 10.
 
-The server saves a purchase **snapshot**, a fixed record of the agreed lines, prices, address, shipping and currency. It creates separate identities for the checkout and its payment attempt before contacting Stripe. It uses **idempotency**: repeating one operation with the same identity must not produce an additional economic operation.
+<a id="a-customer-should-pay-for-one-saved-purchase"></a>
 
-After the real provider identity is saved, one SQL transaction reserves every line, creates the order and marks the checkout ready. An owner-authorized endpoint checks readiness again before releasing a client secret to the browser. A **client secret** is Stripe's sensitive browser authorization for confirming one PaymentIntent; it is not an order status.
+## 1. The problem in one page
 
-A **webhook** is a server-to-server event message. A valid signed message first enters a **durable inbox**, a SQL table that preserves accepted messages until background processing classifies them. The worker checks the money against the saved purchase, then commits financial verification and one blocked handoff together.
+A customer buys two units at 30 EUR each and chooses 5 EUR shipping. They agree to pay **65 EUR**. They click the payment button. A few seconds later, the page stops responding.
+
+Should they click again?
+
+The browser cannot tell what happened. Stripe may already have accepted the request. LiliShop may already have saved the order. The only thing the customer knows is that they never saw a reply.
+
+SQL Server can save an order and its stock reservations in one **transaction**. If reserving the second item fails, SQL can undo the first reservation too. Stripe runs a separate system. Rolling back SQL cannot undo something Stripe has already accepted. Keeping the SQL transaction open while calling Stripe would leave the same problem if the connection broke.
+
+Six situations explain why “charge the card and save the order” is insufficient.
+
+| What happens | What can go wrong with the 65 EUR purchase |
+|---|---|
+| The customer confirms payment before LiliShop finishes the order. | Stripe can receive the money while the shop still lacks an order or a reservation for both units. |
+| Stripe accepts a request, but its reply gets lost. | If LiliShop retries with a new identity, it can create a second payment object for the same purchase. |
+| Two start requests arrive together. | Two application instances can each try to create the first order. Disabling the browser button cannot settle that race in SQL. |
+| Stripe delivers a message twice or out of order. | A second success can repeat completed work. An older failure can undo a newer success if the shop simply trusts the last message it receives. |
+| LiliShop stops between saving a receipt, recording the money and marking the work complete. | After restart, it can forget a message it already accepted or apply a payment it already recorded. |
+| A genuine payment belongs to a different agreement. | A payment for 6.50 EUR, for 65 USD, or for another order cannot settle this customer’s 65 EUR purchase. |
+
+See [section 6.3](#section-6-3) for what survives a lost webhook response and [section 8.1](#section-8-1) for what the shop can tell the buyer.
+
+Here a **webhook** is a server-to-server message. A SQL **commit** makes the local changes durable. A **rollback** undoes an unfinished transaction. These six scenarios describe design risks.
+
+<a id="the-solution-from-the-top-down"></a>
+
+## 2. The big idea
+
+Before LiliShop asks Stripe to do anything, it saves what the customer agreed to buy. For our customer, that means **two units at 30 EUR each, plus 5 EUR shipping, for a total of 65 EUR**. If the connection breaks later, both the browser and the server have a way to return to that same purchase.
+
+### 2.1 Save the purchase first
+
+The server calculates the price and saves a **snapshot**. A snapshot is a fixed copy of the purchase at that moment. It includes the items, quantities, prices, shipping address, delivery cost and currency.
+
+LiliShop saves two records in one SQL transaction. `CheckoutSessions` holds the purchase agreement. `CheckoutPaymentAttempts` holds the payment the shop expects for that agreement. The attempt records `AmountMinor = 6500` and `Currency = "eur"`. **Minor units** are cents in this example.
+
+Suppose the catalog price changes from 30 EUR to 40 EUR while the customer is refreshing the page. When the browser repeats the same start request, LiliShop finds the saved checkout. It still expects **65 EUR**.
+
+### 2.2 Ask Stripe to prepare one payment
+
+After the SQL transaction commits, LiliShop asks Stripe to create a **PaymentIntent**. This is Stripe’s record for a payment as it moves from preparation through confirmation. Creating it does not, by itself, charge the card.
+
+Imagine Stripe creates `pi_example65`, but its reply never reaches LiliShop. The shop now has a payment attempt with an empty `PaymentIntentId`. It also has something it saved **before** the call: the `ProviderKey` for this particular create request.
+
+Within its allowed retry window, LiliShop can repeat the request with the same amount, currency and key. Stripe receives the key as `IdempotencyKey` and can recognize the original operation. That is **idempotency** in practice. A lost reply can lead to a second request without creating a second payment for the customer. Once LiliShop knows the real Stripe ID, it retrieves that object directly.
+
+### 2.3 Reserve the goods before the customer can confirm
+
+LiliShop first saves the real Stripe ID. In a separate SQL transaction, it reserves both units, creates the pending order and changes the checkout state to `Ready`. Those three changes commit together. If the stock reservation fails, the customer does not get a ready order with missing stock.
+
+`Ready` answers a specific question: **“Do we have an order, a known Stripe payment and all the stock this purchase needs?”** The customer still has to pay.
+
+When the browser asks to confirm, LiliShop checks the owner, order, expiry and reservations. It retrieves the PaymentIntent from Stripe outside SQL, then checks again. An administrator could have paused checkout during that network call. Only if the checks still pass and Stripe allows confirmation does LiliShop release the **client secret**. See [section 5.8](#section-5-8) for the authority that comes with the secret.
+
+### 2.4 Save Stripe’s message before answering it
+
+Stripe sends a signed webhook to LiliShop. For the receipt transaction and the meaning of its HTTP response, see [section 6.3](#section-6-3).
+
+### 2.5 Verify the money, then record the handoff
+
+A background worker reads the saved receipt. For this purchase, it checks that Stripe was asked for **6500 cents** and that Stripe actually received **6500 cents**. It checks EUR, the Stripe account, test or live mode, the payment and purchase identities, the order and the two reserved units. A genuine Stripe message about a different payment cannot settle this order.
+
+For the instruction saved with the verified payment and why it stays blocked, see [section 6.6](#section-6-6).
 
 ```mermaid
 flowchart TD
@@ -48,43 +102,60 @@ flowchart TD
     Verified --> Blocked["BlockedAwaitingA5: fulfillment consumer absent"]
 ```
 
-This overview separates provider success from SQL commits. The provider call does not run inside a SQL transaction. Neither the HTTP acknowledgement nor `PaymentVerified` says that fulfillment completed. The final blocked state is a real persisted boundary, not a hidden call to inventory or invoicing.
+The examples use invented identifiers. Order `123`, Stripe payment `pi_example65` and event `evt_example65` all refer to the same fictional purchase. None identifies a customer or a recorded test run.
 
-The examples in this article use fictional values such as `pi_example65`, `evt_example65` and order `123`. They illustrate the protocol and are not identifiers from the validation run.
+### Which version are we reading?
 
-### Source version and how to navigate
+This is a rewrite of article 0068. Its backend and frontend baselines are fixed. It also documents a local correction to the frontend status route and eight Router tests inspected on 23 October 2026. At that time those two files had no new commit link. The route note gives their paths and hashes. Backend paths start at `Main/`. Frontend paths start at `src/`, with no extra `LiliShop/` directory. Unrelated untracked configuration falls outside the article. [Original article](https://github.com/jahanalem/LinkedIn2GitHub/blob/main/0068_Durable_Checkout_and_Verified_Payments_in_LiliShop.md) · [Backend commit `5d463095031b0164710e8e0167a238d070993fca`](https://github.com/jahanalem/LiliShop-backend-dotnet/commit/5d463095031b0164710e8e0167a238d070993fca) · [Frontend commit `2f1d07ccda915567a59f0657f9d15741d2cb18e4`](https://github.com/jahanalem/LiliShop-frontend-angular/commit/2f1d07ccda915567a59f0657f9d15741d2cb18e4) · [Local routing correction](#routing-correction-source-note)
 
-This guide follows backend commit [`5d463095031b0164710e8e0167a238d070993fca`](https://github.com/jahanalem/LiliShop-backend-dotnet/commit/5d463095031b0164710e8e0167a238d070993fca) and frontend baseline commit [`2f1d07ccda915567a59f0657f9d15741d2cb18e4`](https://github.com/jahanalem/LiliShop-frontend-angular/commit/2f1d07ccda915567a59f0657f9d15741d2cb18e4), both available on GitHub. It also includes the local status-route correction and Router tests reviewed on 23 October 2026. Those two frontend files are currently uncommitted, so there is no new commit permalink for them. The [routing source note](#routing-correction-source-note) identifies their exact paths and hashes. The backend and the other documented frontend implementation files remain at the linked commits; unrelated untracked frontend configuration is outside this guide.
+Throughout this document, “implemented,” “blocked” and “tested” refer to **that version**. In particular, its original test run did not exercise a real Stripe bank challenge. Article 0070 covers later inbox and inventory changes, browser/provider integration, the mail path and later release evidence. [Testing and Hardening Checkout and Order Recovery](https://github.com/jahanalem/LinkedIn2GitHub/blob/main/0070_Testing_and_Hardening_Checkout_and_Order_Recovery_in_LiliShop.md)
 
-`backend` paths start at the repository containing `Main/`. `frontend` paths start at the checkout containing `src/`; they do not have an extra `LiliShop/` prefix on GitHub. Unchanged source links below are pinned to the commits above. Current route/test references point to their local source note rather than incorrectly linking the old route as corrected code. The original full validation run and the later focused routing validation are reported separately.
+### Where to look next
 
-- [Identity and immutable evidence](#identity-and-immutable-evidence)
-- [Database relationships and checkout states](#database-relationships-and-checkout-states)
-- [Preparation, provider calls and stock holds](#preparation-before-confirmation)
-- [Confirmation authorization](#confirmation-is-a-controlled-release-of-authority)
-- [Signed receipts and financial verification](#signed-receipts-enter-a-durable-inbox)
-- [Recovery and the blocked handoff](#recovery-replays-work-without-inventing-a-new-purchase)
-- [Controls and retired behavior](#controls-authorization-and-retired-behavior)
-- [API reference](#api-reference)
-- [Angular customer interaction](#angular-follows-the-saved-checkout)
-- [Failure scenarios and test evidence](#failure-scenarios-and-test-evidence)
-- [Local use and operational boundary](#local-use-and-the-current-operational-boundary)
-- [Glossary](#appendix-a-glossary), [type and member reference](#appendix-b-type-and-member-reference), [database reference](#appendix-c-complete-database-reference), [coverage matrix](#appendix-d-implementation-coverage-matrix), [source index](#appendix-e-source-and-test-index)
+- **Follow the customer.** Start with [the lost reply](#a-customer-should-pay-for-one-saved-purchase), [the five decisions](#the-solution-from-the-top-down) and [the different identities](#identity-and-immutable-evidence). Then follow the [tables](#database-relationships-and-checkout-states), [checkout steps](#preparation-before-confirmation), [verification](#the-worker-verifies-money-before-recording-it) and [crash recovery](#recovery-replays-work-without-inventing-a-new-purchase).
+- **Read the code.** Look up a [term](#appendix-a-glossary), [field lifecycle](#field-lifecycle), [class or method](#appendix-f-types-and-members), [API route](#api-reference), [Angular behavior](#angular-follows-the-saved-checkout) or [changed file](#appendix-d-implementation-coverage-matrix).
+- **Check a release claim.** See the [test evidence](#failure-scenarios-and-test-evidence), [operations reference](#local-use-and-the-current-operational-boundary) and [source index](#appendix-e-source-and-test-index).
 
-### A first reading path
+<a id="database-relationships-and-checkout-states"></a>
 
-For a first pass, follow the customer and leave the reference appendices open for later:
+## 3. The six new tables
 
-1. Read [the customer story](#a-customer-should-pay-for-one-saved-purchase) and [overview](#the-solution-from-the-top-down). Keep three milestones separate: a receipt was accepted, money was verified, and fulfillment completed. Only the first two are implemented here.
-2. Follow [identity](#identity-and-immutable-evidence), [preparation](#preparation-before-confirmation), [stock holds](#all-stock-holds-and-the-order-become-ready-together) and [confirmation](#confirmation-is-a-controlled-release-of-authority). Trace the same 60 + 5 = 65 EUR purchase. Ask what has committed before each network call and before a secret is released.
-3. Read [signed receipts](#signed-receipts-enter-a-durable-inbox), [financial verification](#the-worker-verifies-money-before-recording-it) and [recovery](#recovery-replays-work-without-inventing-a-new-purchase). Use the crash examples to understand why receipt, financial commit and acknowledgement are separate.
-4. Follow [Angular](#angular-follows-the-saved-checkout), the [Router regression evidence](#router-integration-evidence-for-the-status-route) and [operational boundary](#local-use-and-the-current-operational-boundary). Then use the scenario matrix to check which guarantees were tested.
+The migration adds six tables to LiliShop’s existing SQL Server database. **Only two new rows are needed for the first commit of our 65 EUR checkout:** one session and one payment attempt. At that point there is no order, Stripe receipt or fulfillment handoff for this purchase.
 
-On a second pass, use the glossary for terms, the type/member appendix for a method, and the database appendix for a column or constraint. The coverage matrix is a source checklist rather than a required reading order. This keeps the full reference available without making the first reading depend on every schema detail.
+| Table | When it gets a row | What that row lets LiliShop do | What breaks if the table is missing? |
+|---|---|---| --- |
+| `CheckoutSessions` | When the customer starts a new checkout. | Find the same purchase after a retry and recover the original quote, including the 5 EUR shipping. | A retry cannot recover the original agreement or detect changed input under the same request key. |
+| `CheckoutPaymentAttempts` | In the same commit as the session, before contacting Stripe. | Recover the expected `6500` cents, currency and create key after a timeout. Later, the row links the real Stripe payment to the verified result. | After an uncertain Stripe reply, the worker lacks the saved create key and expected money to recover and verify that attempt. |
+| `PaymentInbox` | When LiliShop accepts a new signed Stripe event. | Keep the event through a restart. The worker can pick it up even if the API stopped just after returning HTTP 200. | Accepted messages can be lost on restart, and duplicate deliveries have no durable receipt to match. |
+| `FulfillmentHandoffs` | On the first successful verification, in the same commit that marks the order paid. | Record that this particular order still needs fulfillment. Unique attempt and order links prevent a second instruction. | A paid order has no durable instruction for fulfillment or unique handoff to check on replay. |
+| `CheckoutControls` | The migration creates one shared row, `Id=1`. | Give every app instance the same rollout and pause settings and the same row to lock during a checkout state change. | Application instances lose the shared pause settings and the row that serializes checkout changes. |
+| `CheckoutControlAudits` | When an administrator changes the controls or the verifier pauses starts. | Preserve who changed the settings, when, why, and which flags resulted. The initial control seed has no audit row. | An operator can see the current flags but cannot reconstruct who changed them or why. |
 
-## Identity and immutable evidence
+### Reading the rows after a lost reply
 
-Five identities solve different problems. Giving them all the same role would make retries unsafe.
+Suppose Stripe created `pi_example65`, but LiliShop never received the reply. `CheckoutSessions.PurchaseJson` still contains the agreed **60 EUR in goods plus 5 EUR shipping**. `CheckoutPaymentAttempts.ProviderKey` still contains the key for the original create operation. `CheckoutPaymentAttempts.PaymentIntentId` can still be `NULL`. Together, these fields tell the next worker what the buyer agreed to pay and how to retry the same operation. The empty field tells it only that LiliShop has yet to save Stripe’s ID.
+
+Later, Stripe sends the success event `evt_example65`. For a moment you can see `PaymentInbox.State = Pending` while `CheckoutPaymentAttempts.VerifiedAt` is still null and the order is still pending. For how to interpret those rows, see [section 8.1](#section-8-1).
+
+### The fields behind those decisions
+
+**CheckoutSessions.** `StartAsync` writes `OwnerId`, `BuyerEmail`, `RequestKey` and `RequestHash` when it accepts a new start. A **hash** is a short, fixed-length fingerprint of some data. The request hash detects a changed request. The server prices the purchase and saves `PurchaseJson` and its separate `PurchaseHash`. The row starts at `Preparing` with a fixed creation time, expiry and flow version. At this point `OrderId` is null. When all holds and the order commit, it gains the order ID and becomes `Ready`. Review, verification, cancellation and expiry can change its state. Its saved agreement stays fixed.
+
+**CheckoutPaymentAttempts.** In that same first commit, the service saves the attempt ID, checkout ID, expected amount, currency, account, mode and `ProviderKey`. Money uses **minor units**, the smallest currency units supported here: 65 EUR is `6500` cents. Before the first provider call, preparation adds a safe retry deadline and a **lease**, a temporary claim allowing one worker to proceed. It later saves the real `PaymentIntentId`. Only successful financial verification fills `VerifiedAt`, `VerifiedEventId` and `VerifiedFactsHash`. The [field lifecycle](#field-lifecycle) shows exactly which fields can be cleared or replaced. There is no separate attempt-status column.
+
+**PaymentInbox.** `ReceiveAsync` records the account, event ID/type, API version, test/live mode, local receive time, raw-text hash and selected payment facts. The raw body stays out of SQL. A new accepted receipt normally starts `Pending`. A worker claims it, writes a token and expiry, increments its claim count and sets `Processing`. A later acknowledgement records a completion time and normally clears the claim. Some signed messages go directly to `Review` at intake and never have a worker completion time.
+
+**FulfillmentHandoffs.** When money passes verification, the same commit saves the handoff's ID, attempt ID, order ID, creation time, kind `FulfillVerifiedPaymentV1` and state `BlockedAwaitingA5`. The attempt link and order link are each unique. An existing row is the worker's evidence that it already handed off this purchase. This type has no lease or completion fields, and the version documented here has no consumer for it.
+
+**CheckoutControls.** The migration creates row `Id=1`. Its starting values are `NewFlowEnabled=false`, `StartsPaused=true`, `Revision=0`, `ChangedBy="migration"` and `ChangedAt=2026-10-23T00:00:00+00:00`. An administrator can update the flags. A verifier can pause starts. Each service change records the new revision, actor and time under the same SQL lock.
+
+**CheckoutControlAudits.** A service change to the control row also inserts an audit row before that transaction commits. SQL supplies the audit ID. The service supplies the revision, resulting flags, actor, reason and time. A later control change inserts another row. It does not edit history. The seed at revision zero has no matching audit entry.
+
+<a id="identity-and-immutable-evidence"></a>
+
+### Five identities you will see in the code
+
+Use the prefix to follow the example. `pi_` identifies a payment at Stripe. `evt_` identifies a message about a payment. Several messages can describe one payment.
 
 | Identity | Owner and purpose | Example |
 | --- | --- | --- |
@@ -94,53 +165,11 @@ Five identities solve different problems. Giving them all the same role would ma
 | Provider identity | A real Stripe `PaymentIntentId`, qualified by account and mode, identifies the provider object. | `pi_example65`, direct account `acct_example`, test mode |
 | Event identity | `PaymentInbox.EventId`, scoped to provider account, identifies one accepted signed event. | `evt_example65` |
 
-The provider operation key is a sixth useful value, derived from the attempt: `checkout-v1:<attempt-guid>:create`. It identifies the create operation at Stripe, rather than a webhook receipt or an arbitrary browser action. One checkout has at most one attempt under the actual unique constraint. This version does not support a sequence of replacement attempts under the same checkout.
+For the create key, its SQL column and its names in the provider request, see [section 5.6](#section-5-6) and [section 6.1](#section-6-1).
 
-### Normalize the requested purchase, then price it once
+### How SQL connects these rows
 
-`CheckoutProtocol.Normalize` first validates the request GUID, positive delivery/product/optional variant IDs, 1–100 submitted lines and quantities of 1–1000. `BasketId` may be null but cannot exceed 100 characters. Required address strings must be nonblank; they are trimmed and limited to 200 characters each. Lines with the same product/optional-variant pair are combined, checked again against the quantity ceiling, and sorted by product and variant. The basket correlation string is trimmed too.
-
-`StartAsync` serializes this normalized `CheckoutStart` and computes SHA-256. A hash is a fixed-size fingerprint used to detect changed data. Here it includes the request key, basket correlation, delivery choice, address and requested lines. The database stores this **`RequestHash`**, not a separate normalized-request JSON column. The browser separately stores its original sorted input so it can reconstruct a lost start request. Those are different stores and different normalization rules.
-
-The unique SQL index on `(OwnerId, RequestKey)` chooses the existing operation. If its `RequestHash` differs, the service returns 409 `request_key_conflict`. The caller cannot replace the address, lines or delivery choice under that identity. Another owner can use the same request GUID for an independent purchase, but cannot read or confirm this checkout.
-
-Only a new request is quoted. `QuoteAsync` reads the selected delivery row and active products, resolves exactly one active variant for each input line and requires a stock inventory row. If the variant ID is omitted, more than one active choice is ambiguous and rejected. The server checks available stock, reads `variant.Price`, builds localized variant descriptions with `VariantSnapshotBuilder`, merges lines that resolved to the same variant and sorts them by variant ID. It reads the current seller currency, trims it and lowercases it.
-
-The resulting `PurchaseSnapshot` contains version, delivery ID/name, address, product/variant IDs, quantities, unit prices, names, picture URLs, SKU, description, attribute JSON, subtotal, shipping, total and currency. For our example, two units at 30 produce subtotal `60`, shipping `5`, total `65` and currency `eur`. An identical request replay uses this saved purchase even if the catalog later says 400, shipping becomes 99 or the seller setting changes to USD.
-
-The snapshot is authoritative because the server constructed it from its own catalog and policy. Browser prices, Redis basket totals, basket-supplied provider IDs and a client-provided paid flag cannot establish that authority. Basket ID is correlation data; the new orchestration does not obtain financial ownership by loading an unowned Redis basket.
-
-### Two hashes protect different comparisons
-
-`RequestHash` answers: “Is this retry asking for the same normalized input?” `PurchaseHash = Hash(PurchaseJson)` answers: “Is this the same saved server-priced purchase?” The latter is also placed in provider metadata and recomputed during binding checks. Expected money and identity remain on the attempt as separately typed columns.
-
-`CheckoutProtocol.Json<T>` uses `System.Text.Json` with its default options for internal evidence. Its property names therefore follow the PascalCase record members. HTTP responses use the application's camelCase serializer configuration. `Hash` returns uppercase hexadecimal SHA-256 over UTF-8 text. `Parse<T>` deserializes and rejects a null result. These are exact serialized-text comparisons, not a universal canonical-JSON standard.
-
-A hash is not a signature, proof of provider acceptance, encryption or a defense against an administrator changing both data and hash. Immutable tracked-write guards, SQL relationships, provider signature checking and business comparisons each add a different protection. Saved JSON contains address data in readable form; hashing the JSON does not hide it.
-
-### Minor units and current product restrictions
-
-**Minor units** are the integer units expected by the payment API. For the supported two-decimal currencies, 65 EUR becomes `6500` cents. The service does not cast an arbitrary decimal and silently discard fractions.
-
-```csharp
-    public static long Minor(decimal total, string currency)
-    {
-        var minimum = currency switch { "eur" or "usd" => 50L, "gbp" => 30L, _ => throw new CheckoutProblem(422,"currency_not_supported") };
-        if (!Order.IsValidMoney(total) || total > 999999.99m || total * 100 < minimum)
-            throw new CheckoutProblem(422,"amount_not_supported");
-        return checked((long)(total * 100));
-    }
-```
-
-Source: [backend `Main/LiliShop.Infrastructure/Checkout/CheckoutProtocol.cs`, line 46](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutProtocol.cs#L46).
-
-The method requires the existing `Order.IsValidMoney` rule, a maximum of `999999.99`, and local minimums of 50 minor units for EUR/USD or 30 for GBP. It rejects unsupported currency with 422 `currency_not_supported` and invalid supported amounts with `amount_not_supported`. A positive bounded amount check also exists in SQL.
-
-EUR/USD/GBP support, authenticated email-confirmed buyers, active stock-tracked variants and automatic card capture are **LiliShop version 1 choices**. They are not universal Stripe requirements. No exchange-rate conversion, guest checkout, manual capture or general zero-/three-decimal currency engine is implemented. Stripe's own currency rules use minor units and vary by currency; this code deliberately accepts a smaller set. [Stripe currency reference](https://docs.stripe.com/currencies).
-
-## Database relationships and checkout states
-
-The model adds six tables. Existing `Orders` and `InventoryReservations` gain optional attempt links. The following diagrams show real foreign keys only. They use SQL's permitted cardinalities; the application normally inserts a session and its attempt together, but a foreign key cannot require every parent to have a child.
+A **foreign key** makes a child row refer to an existing parent. A **unique index** prevents two qualifying rows from having the same key. The diagrams show what SQL permits. The service creates a session and attempt together, but a foreign key alone cannot require every parent to have a child.
 
 ```mermaid
 erDiagram
@@ -176,7 +205,7 @@ erDiagram
     }
 ```
 
-`CheckoutPaymentAttempts.CheckoutId` is nonnull and unique: one attempt belongs to one session, and a session has at most one attempt. `Orders.CheckoutAttemptId` and `CheckoutSessions.OrderId` are independently nullable unique foreign keys. They allow an unfinished preparation and preserve legacy orders. The application must still check that the links agree; SQL does not enforce the whole cycle as one business agreement. An attempt can own many holds, with at most one per variant. A legacy hold has no attempt. The existing variant-to-reservation foreign key uses cascade deletion; all newly added checkout foreign keys use restrict deletion.
+Every attempt belongs to one session. A session can have at most one attempt in version 1. Each optional order link becomes unique when filled in. SQL checks each link separately. The service must still check that the order, attempt and session all point to the same purchase. A single attempt can reserve several variants, once per variant. The existing variant-to-reservation foreign key cascades deletes. The new checkout foreign keys restrict deletion.
 
 ```mermaid
 erDiagram
@@ -198,7 +227,7 @@ erDiagram
     }
 ```
 
-A handoff must reference one existing attempt and one existing order. Each of those can have at most one handoff. The two unique constraints prevent a second downstream instruction for the same financial purchase. `VerifiedEventId` is a stored evidence identity; it is not a foreign key to the inbox.
+A handoff must reference an existing order and attempt. Both links are unique. The attempt's `VerifiedEventId` records which message verified the money. SQL does not join that field to the inbox through a foreign key.
 
 ```mermaid
 erDiagram
@@ -220,11 +249,11 @@ erDiagram
     }
 ```
 
-These tables are deliberately shown without relational arrows. Inbox facts contain attempt and checkout IDs as JSON correlation data, including unmatched/legacy evidence, rather than foreign keys. Audit revision is unique but is not a foreign key to the control row. `OwnerId` and saved buyer email on a checkout likewise have no user-table foreign key in this migration. Evidence associations must not be invented from matching-looking names.
+A signed event may refer to a legacy or unknown payment, so the inbox keeps its local identifiers as facts inside JSON. It can preserve the message even if no matching order exists. A control revision connects the history and current row by value, with no control-to-audit foreign key. Likewise the migration adds no foreign key from the saved `OwnerId` or `BuyerEmail` to the user table. For SQL types, initializers, all keys and checks, see the [database reference](#appendix-c-complete-database-reference).
 
-The [complete field and constraint reference](#appendix-c-complete-database-reference) gives every persisted column, CLR/SQL type, nullability, default and lifecycle. `CheckoutConfiguration` supplies the six entity mappings; `ShopDbContext.OnModelCreating` adds order relationships, and `InventoryReservationConfiguration` maps the optional hold relationship.
+<a id="what-the-persisted-checkout-state-actually-means"></a>
 
-### What the persisted checkout state actually means
+### What a saved checkout state tells you
 
 ```mermaid
 stateDiagram-v2
@@ -243,17 +272,61 @@ stateDiagram-v2
     Cancelled --> ReviewRequired: "Associated signed success cannot bind safely"
 ```
 
-The stored state values are strings, not a new C# enum. `Preparing` means the purchase and attempt exist; it does not promise an order. `Ready` means provider association, order and all holds committed. `PaymentVerified` means signed money was checked and a blocked handoff committed. `ReviewRequired`, `Expired` and `Cancelled` withhold confirmation. There is no automatic review-to-ready transition or operator replay endpoint.
+`Preparing` means LiliShop has the agreement and attempt. `Ready` means the real Stripe ID, order and every hold have committed. `PaymentVerified` means financial verification and the blocked handoff committed. `ReviewRequired`, `Expired` and `Cancelled` all prevent confirmation. These values are strings. Version 1 introduces no new state enum.
 
-The diagram omits same-state retries. A provider timeout can leave `Preparing` with reason `provider_outcome_uncertain`. Cancellation can close any unverified state, including review, but does not cancel/refund Stripe. Expiry changes only `Preparing`/`Ready` to `Expired`; it can release unverified holds in other states while preserving their state. A mismatch against an already verified attempt can record a review reason and pause without changing `PaymentVerified` back to an unpaid state.
+The arrows leave out same-state retries. A timeout can leave the purchase `Preparing` with `provider_outcome_uncertain`. Cancellation can close a checkout in review. Expiry can release unverified holds while leaving an existing review or cancellation state alone. An inconsistency found after payment can set a review reason and pause new starts while preserving `PaymentVerified`. There is no automatic transition from review back to ready and no operator replay endpoint.
 
-`Verifying` is **response-only**. `ConfirmationAsync` can return `view with {State="Verifying"}` when Stripe retrieval says `processing` or `succeeded`, while SQL still says `Ready`. It is therefore absent from this persisted-state diagram. A status GET reads stored state and does not manufacture `Verifying` from a provider call.
+One state appears only in an HTTP response. `ConfirmationAsync` may return `Verifying` when Stripe reports `processing` or `succeeded` while the SQL session still says `Ready`. A status GET reads saved state without calling Stripe. You will not find a `Verifying` transition in the session table.
 
-## Preparation before confirmation
+<a id="existing-table-additions-and-preserved-context"></a>
 
-The call chain starts at `[Authorize] CheckoutController.Start`, which obtains the numeric owner from `ClaimTypes.NameIdentifier`. It calls `CheckoutService.StartAsync`; that method normalizes input, obtains SQL admission and either reuses an existing request or validates the database buyer and calls `QuoteAsync`. The new session and attempt commit before `PrepareAsync` does provider work.
+## 4. What changed on existing orders and reservations?
 
-The sequence uses a **lease**, temporary permission for one worker to prepare this checkout. A random token identifies that permission. The worker must check it again after the network call; the detailed fencing rule follows the diagram.
+LiliShop already had tables for orders and stock reservations. The new checkout needed a way to answer one question: **Which payment attempt do this order and these reserved units belong to?** The migration adds three columns to answer it.
+
+### 4.1 Follow order 123
+
+Our customer buys **two units of the same variant at 30 EUR each, plus 5 EUR shipping**. When checkout starts, LiliShop saves the session and payment attempt. Order `123` does not exist yet. Later, after the real Stripe payment ID has been saved, one SQL transaction creates the pending order, reserves the two units and marks the checkout `Ready`.
+
+Here is what that transaction writes. In the example, `A` stands for the local attempt’s GUID.
+
+| Column | Existing rows after migration | New rows when order 123 becomes ready |
+|---|---|---|
+| `Orders.PaymentFlowVersion` | `0`. SQL also supplies this default for an old-style insert that omits the column. | `1`. The checkout service explicitly marks the order as using the new payment flow. |
+| `Orders.CheckoutAttemptId` | `NULL`. The migration does not guess which attempt belongs to an old order. | `A`. This links order 123 to the attempt expecting 6500 cents in EUR. |
+| `InventoryReservations.CheckoutAttemptId` | `NULL`. The reservation belongs to the legacy stock flow. | `A`. The reservation for the two units belongs to the same attempt as order 123. |
+
+**Two units of one variant produce one reservation row with `Quantity = 2`.** The unique index covers the pair `(CheckoutAttemptId, ProductVariantId)`. If a purchase contains two different variants, each can have its own reservation under attempt `A`. The order follows a different rule: a nonnull `Orders.CheckoutAttemptId` is unique, so a second order cannot claim attempt `A`.
+
+### 4.2 Why an old paid order can have an empty attempt link
+
+`PaymentFlowVersion` tells you **which payment flow created the order**. `Orders.Status` tells you **what happened to the order**. An old order can already be `PaymentReceived` while its version is `0` and its attempt link is `NULL`. The migration preserves its recorded payment history without inventing evidence.
+
+The version also matters for a new order. At readiness, order 123 already has version `1` and attempt `A`, but its status is still `Pending`. Only successful financial verification changes the status to `PaymentReceived`.
+
+The reservation link lets the stock workers find the rows they own. Legacy release and expiry queries select reservations where `CheckoutAttemptId` is null. A reservation linked to `A` stays with the new checkout flow, which checks verification before releasing the two units.
+
+### 4.3 The SQL and EF Core rules
+
+Both attempt links are nullable foreign keys to `CheckoutPaymentAttempts.Id`. SQL restricts deletion of a referenced attempt. In EF Core, the guarded save paths reject changes to an order’s saved version or attempt link. The reservation link has no equivalent tracked-write guard. The service checks its binding to the attempt and purchase before using it. SQL supplies the version default of `0`. This migration adds no SQL check limiting the order version to 0 or 1.
+
+| Table/field | CLR / SQL; nullability; SQL default | Meaning and write path |
+| --- | --- | --- |
+| `Orders.CheckoutAttemptId` | `Guid?` / `uniqueidentifier`; nullable; no SQL default | Optional restricted FK to the durable attempt. Null for historical/legacy records; new readiness writes A. Unique among nonnull rows. Tracked protocol-identity changes rejected after insertion. |
+| `Orders.PaymentFlowVersion` | `int` / `int`; nonnull; **SQL default 0** | Existing rows/old-style inserts remain legacy version 0. New service explicitly writes 1. No new SQL check restricts this column to 0/1; current binding requires 1. Tracked changes rejected. |
+| `InventoryReservations.CheckoutAttemptId` | `Guid?` / `uniqueidentifier`; nullable; no SQL default | Optional restricted attempt FK. Null means legacy ownership; nonnull enables one hold per attempt/variant. It is not added to the context's snapshot-immutability switch; workflow/token/binding checks govern its use. |
+
+Existing reservation rows still have an integer `Id`, `ProductVariantId`, `Quantity`, required `PaymentIntentId:nvarchar(256)`, `ExpiresAt:datetimeoffset` and `Status:nvarchar(50)`, converted from the existing enum. They keep their inherited timestamps, variant foreign key and cascade, plus their provider/status and status/expiry indexes. Existing `InventoryItems` holds the stock counters. Existing `InventoryTransactions` holds the **ledger**, the history of stock changes.
+
+Orders already store `Subtotal`, nullable `ShippingPrice` and `Total` in `decimal(18,2)`, currency, snapshot state and provenance, address and line snapshots. The existing `CaptureMoneySnapshot` method and `CK_Orders_MoneySnapshot` check enforce their money rules, including nonnegative amounts, equality and provenance. The new migration leaves historical prices, missing evidence and the earlier migration intact.
+
+<a id="preparation-before-confirmation"></a>
+
+## 5. Follow the 65 EUR purchase from the first click to the blocked handoff
+
+The customer sees one checkout. LiliShop sees several places where it must save its progress. To read the code, keep one question in mind: **If the app stopped immediately after this step, what would the next instance find in SQL?**
+
+We’ll follow the same purchase throughout: two units at 30 EUR each, plus 5 EUR shipping. We’ll call the local payment attempt `A`, the Stripe payment `pi_example65`, and the eventual order `123`. The two sequence diagrams each start their transaction numbers at 1. The [field lifecycle](#field-lifecycle) identifies each write by name.
 
 ```mermaid
 sequenceDiagram
@@ -276,56 +349,71 @@ sequenceDiagram
     C-->>B: "CheckoutView without client secret"
 ```
 
-Each `TX` is a separate local transaction. A retry of an existing request does not repeat the quote. A provider result does not itself mark the checkout ready. If the final local transaction fails, its earlier stock updates roll back, but the separately committed real provider association remains available for retrieval and review.
+### 5.1 The browser saves a key before sending anything
 
-### Short transactions use a common SQL lock
+**No checkout SQL transaction is open.** The review page checks the signed-in account and moves an email-confirmed customer to the payment step. On submit, Angular reads the basket, address and delivery choice. It sends product and optional variant IDs, quantities, address, delivery ID and basket ID. The server will supply prices. Card fields stay with Stripe Elements, the card-entry components provided by Stripe.
 
-`BeginAsync` clears the scoped context's tracked objects, rejects non-SQL-Server storage, begins a transaction and loads control row 1 with `UPDLOCK,HOLDLOCK`. `LockedSessionAsync` then locks a requested session or throws 404. Clearing tracking avoids reusing stale entities between protocol transactions; these services are intended to own their scoped protocol context, not share unrelated unsaved edits.
+Before making the first HTTP request, Angular writes three values to storage for the signed-in user.
 
-```csharp
-    internal async Task<(IDbContextTransaction Transaction,CheckoutControl Control)> BeginAsync(CancellationToken ct)
-    {
-        db.ChangeTracker.Clear();
-        if(!db.Database.IsSqlServer()) throw new CheckoutProblem(503,"sql_server_required");
-        var tx=await db.Database.BeginTransactionAsync(ct);
-        try { return (tx,await db.CheckoutControls.FromSqlRaw("SELECT * FROM CheckoutControls WITH (UPDLOCK,HOLDLOCK) WHERE Id = 1").SingleAsync(ct)); }
-        catch { await tx.DisposeAsync(); throw; }
-    }
-```
+| Stored value | What Angular saves |
+|---|---|
+| `requestKey` | A new GUID for this purchase. A retry sends that same key. |
+| `fingerprint` | The purchase input as JSON, including the sorted lines, shipping address and delivery choice. Angular can recognize or replay this input. |
+| `checkoutId` | Initially null. Angular fills it when LiliShop returns the ID of the saved checkout. |
 
-Source: [backend `Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs`, line 22](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs#L22).
+The browser **saved the key before sending the request**. Suppose the server commits the 65 EUR purchase and the browser loses the reply. The original key is still there for an explicit retry. Once Angular has a checkout ID, it can resume by ID. The [Angular reference](#angular-follows-the-saved-checkout) shows the exact local storage shape and its privacy implications.
 
-The singleton lock serializes protocol state changes across application instances. Update locks are held through transaction completion; `HOLDLOCK` supplies serializable semantics for the table reference. This is a database lock, not a process-local mutex. [Microsoft SQL Server table hints](https://learn.microsoft.com/en-us/sql/t-sql/queries/hints-transact-sql-table).
+<a id="normalize-the-requested-purchase-then-price-it-once"></a>
 
-This favors a simple correctness argument over parallel throughput. Every checkout, inbox claim and control change competes for the same row. The first quote also runs under that transaction and can make it longer than a simple status update. No production load or capacity claim follows from the concurrency tests. Every transition that uses this protocol follows the control-first order; unrelated legacy writers and direct SQL are not automatically covered by that lock.
+### 5.2 The API checks what the customer asked for
 
-### Leases and fencing protect work outside SQL
+**Still no checkout SQL transaction.** Authenticated `CheckoutController.Start` gets a positive numeric owner from `ClaimTypes.NameIdentifier`. The client cannot choose an owner in the JSON body. The controller passes that owner and a `CheckoutStart` record to `CheckoutService.StartAsync`. A record here is a **data transfer object (DTO)**, a named set of values passed from one part of the application to another.
 
-A **lease** is temporary permission to work on a row. `PrepareAsync` commits a random `LeaseToken` and `LeaseUntil = Now.AddMinutes(2)` before the network call. A **fencing token** is that exact random value checked again before publishing results. Expired permission cannot authorize a late worker just because it once owned the task.
+`CheckoutProtocol.Normalize` puts equivalent input into a predictable form. It requires a nonempty request GUID, a positive delivery ID, positive product IDs and positive variant IDs whenever supplied. It accepts 1–100 submitted lines and 1–1000 units per line. `BasketId` may be null. If present, its submitted length must be at most 100 characters and the value is trimmed. All six address fields must contain text and each trimmed value can be at most 200 characters.
 
-Suppose worker A claims token `A` and stops during provider creation. Three minutes later, worker B replaces it with token `B`, reuses the same provider operation and completes readiness. When A resumes, the saved token no longer matches. A returns the current view and cannot publish another readiness transaction. Both association save and local readiness check token equality and an unexpired lease.
+Lines with the same product and optional variant are combined. The combined quantity must still be at most 1000. The service sorts the result by product ID and variant ID. Then it serializes the whole normalized request and computes `RequestHash`. This includes the key, basket reference, delivery ID, address and lines. SQL will store the hash. Angular separately retains the original sorted input for recovery.
 
-`PrepareAsync` first applies browser admission/ownership checks unless it is called internally with `recovery:true`. It loads the only attempt, returns current status if no preparation/unknown-identity work remains, and returns without competing when another lease is still active. It checks unknown-create deadline and checkout expiry before claiming work.
+**`OwnerId` and `RequestKey` find the earlier request. `RequestHash` tells the server whether the customer is still asking for the same thing.**
 
-The three time policies are literal method expressions, not configuration options or named constants:
+### 5.3 The first SQL transaction saves the agreement
 
-| Policy | Source expression and role | Limit |
-| --- | --- | --- |
-| Checkout lifetime | New `CheckoutSession.ExpiresAt = Now.AddMinutes(20)` in `StartAsync` | Local readiness/confirmation and first financial verification must occur before this expiry. It does not expire a Stripe object remotely. |
-| Preparation and inbox leases | `Now.AddMinutes(2)` in `PrepareAsync` and `ClaimAsync` | Work may be reclaimed; no automatic lease renewal is implemented. A very slow legitimate worker can lose permission. |
-| Unknown-create window | First call saves `FirstCreateAt=Now`, `CreateDeadline=Now.AddHours(23)` | The application stops unknown create replay at the deadline. A known provider ID is retrieved, not recreated. |
+**Reads.** `BeginAsync` locks `CheckoutControls` row 1. `Admit` checks whether this browser operation is allowed. `StartAsync` searches `CheckoutSessions` by `(OwnerId,RequestKey)`. If a row exists, its `RequestHash` must match. A match reuses the saved ID and proceeds to preparation. A changed input under the same key returns HTTP 409 `request_key_conflict`. Another owner can use the same GUID for an independent purchase.
 
-Stripe API v1 can prune idempotency keys once they are at least 24 hours old. The local 23-hour window is a conservative policy intended to stay inside that documented retention period; it is not a promise that a key is permanent or that all network failures become successful. Parameters must remain stable for a retry. [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests).
+| What SQL finds for this owner and request key | What LiliShop does |
+|---|---|
+| Same key, same hash | Uses the checkout ID already in the row. The original prices still apply. |
+| Same key, different hash | Returns `409 request_key_conflict`. The existing agreement stays intact. |
+| No row | Checks the buyer, prices the purchase and creates the session and its attempt together. |
 
-When the provider call throws and cancellation was not requested, the service reacquires the SQL lock, clears its lease only if the token still matches, records `provider_outcome_uncertain` and returns the saved view. It cannot infer whether Stripe accepted the call. Request cancellation or a later SQL failure can leave the lease until reclaim instead. No code invents a placeholder `pi_` ID.
+**New purchase only.** `StartAsync` reads the database user. The user must exist, have confirmed their email and have a nonblank email address. `QuoteAsync` reads the delivery method, active products, variants, stock and translated attribute names and values. It requires exactly one eligible active variant with an inventory row for each input line. If the customer omits the variant and several are available, the server cannot choose for them.
 
-Unknown identity recovery may continue after checkout expiry or local cancellation if an initial create call was already recorded and the 23-hour window remains open. It recovers the same provider identity for evidence; the later readiness guard still refuses a non-`Preparing` or expired checkout. Once unknown creation is outside its deadline, a direct preparation attempt records `provider_key_window_elapsed` and `ReviewRequired` instead of creating anew. Maintenance selection has a narrower deadline filter for non-preparing rows, described below.
+For each line, the service checks available stock and reads `variant.Price`. `VariantSnapshotBuilder` builds the localized description and attributes. An explicit and an implicit selection can still resolve to the same variant. The quote merges them, rechecks the quantity ceiling and sorts by resolved variant ID. It trims the configured seller currency and converts it to lowercase.
 
-### The Stripe adapter has a small, explicit contract
+**Writes.** A `PurchaseSnapshot` records version, delivery ID/name, address, products, variants, quantities, unit prices, names, picture URLs, SKU (stock-keeping unit), descriptions, attribute JSON, subtotal, shipping, total and currency. For this purchase the amounts are `60`, `5` and `65`, in `eur`. If the catalog later says 400 per unit, shipping becomes 99 or the seller switches to USD, an identical replay still uses this saved agreement.
 
-`ICheckoutProvider` exposes only `CreateAsync(ProviderRequest, CancellationToken)` and `RetrieveAsync(string, CancellationToken)`. `StripeCheckoutProvider` receives `IOptions<CheckoutPaymentOptions>` and retains its value in `settings`. `ClientAsync` rejects live mode, a secret key without the `sk_test_` prefix and an expected account without `acct_`. It creates a scoped `StripeClient`, calls `GET /v1/account` and compares its returned ID with `ExpectedAccountId`. Each create/retrieve performs this account check. It does not mutate `StripeConfiguration.ApiKey` globally or implement Connect account routing.
+SQL inserts `CheckoutSessions` and `CheckoutPaymentAttempts` in the same commit. The session gets its request and purchase evidence, buyer, identity, creation time, expiry and `Preparing` state. The attempt gets its identity, checkout link, `6500` expected minor units, `eur`, provider account, mode and stable `ProviderKey`. The order ID, Stripe payment ID and verified fields are still null. **At this commit, the agreement exists.** LiliShop could restart with the full quote even if no request had reached Stripe. [Start and quote][b-service] · [Request and purchase records][b-protocol]
 
-`CreateAsync` additionally checks that the saved request's account/mode still match settings. It creates one PaymentIntent with the saved integer amount/currency, card method and automatic capture:
+### 5.4 A second SQL transaction claims the preparation work
+
+**Reads.** `PrepareAsync` locks the control row, locks the session and loads its one attempt. Browser calls repeat admission and ownership checks. Internal recovery may continue previously accepted work while starts are paused. If there is no preparation or unknown-ID recovery left to do, return the current view. An active lease also returns the current view. No second worker needs to call Stripe while the first still owns the claim.
+
+**Writes.** A worker taking the claim saves a random `LeaseToken` and `LeaseUntil = Now.AddMinutes(2)` on the attempt. For the first creation with an unknown Stripe ID it also saves `FirstCreateAt` and `CreateDeadline = Now.AddHours(23)`. It copies the saved purchase hash, expected money, account, mode and provider key into `ProviderRequest`, reads any known `PaymentIntentId`, and **commits before using the network**.
+
+For the lifetime of the lock and the saved claim, see [section 6.2](#section-6-2).
+
+| Time | What it controls |
+|---|---|
+| **2 minutes** from the claim | How long this worker can publish preparation results with its token. |
+| **20 minutes** from checkout creation | How long the purchase and its stock holds are eligible for ordinary confirmation and first verification. |
+| **23 hours** from the first create boundary | How long LiliShop may retry creation with the same provider key when it still lacks the Stripe ID. |
+
+There are two time checks before the claim. If creation is still unknown and the create deadline has passed, direct preparation records `ReviewRequired` with `provider_key_window_elapsed`. If the checkout expired and there is no started, unknown creation to recover, it records `Expired`. Recovery of a previously started creation can still identify a Stripe object after local expiry or cancellation, within the safe window. That recovery cannot reopen the purchase. [Preparation branches][b-service]
+
+### 5.5 LiliShop calls Stripe outside SQL
+
+If `PaymentIntentId` is null, use `ICheckoutProvider.CreateAsync` with the saved parameters and key. If a real ID is already known, use `RetrieveAsync` on that ID. A **capture** means the provider has taken the payment. Creating this card PaymentIntent with automatic capture configures how a successful payment will complete. Creating the object alone does not collect the 65 EUR.
+
+The adapter builds a scoped `StripeClient`. Before **each** create or retrieve, `ClientAsync` checks test mode, the `sk_test_` key prefix, the `acct_` account prefix and the actual account returned by `GET /v1/account`. That ID must equal `ExpectedAccountId`. Creation also checks that the saved request account and mode still match the settings. This adapter uses a direct Stripe account. It neither changes `StripeConfiguration.ApiKey` globally nor routes requests to Connect accounts.
 
 ```csharp
         var intent=await new PaymentIntentService(client).CreateAsync(new PaymentIntentCreateOptions {
@@ -336,15 +424,31 @@ Unknown identity recovery may continue after checkout expiry or local cancellati
         return new(Map(intent,settings.ExpectedAccountId),intent.ClientSecret);
 ```
 
-Source: [backend `Main/LiliShop.Infrastructure/Checkout/StripeCheckoutProvider.cs`, line 25](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/StripeCheckoutProvider.cs#L25).
+[backend `Main/LiliShop.Infrastructure/Checkout/StripeCheckoutProvider.cs`, line 25](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/StripeCheckoutProvider.cs#L25).
 
-The metadata binds `checkout_id`, `attempt_id`, `flow_version="1"` and `purchase_hash`. `RequestOptions.IdempotencyKey` supplies the saved operation key. The adapter does not update the amount or reprice an existing intent. `RetrieveAsync` gets a known ID. Both methods return a `ProviderPayment` containing curated `ProviderFacts` plus a transient client secret. Preparation discards that secret from its HTTP response; confirmation must retrieve it again through its own checks.
+Read the call in three pieces. **How much?** The attempt supplies 6500 cents in `eur`. **Which purchase?** The metadata names the checkout and attempt and identifies the saved quote. **Which operation?** The idempotency key identifies the create operation for attempt `A`, even if Stripe receives the request twice.
 
-`Map` copies ID, status, amount, received amount, currency, mode, supplied account and the four metadata strings. Missing metadata becomes `""`. The account is established by the checked direct-account client or signed endpoint context, rather than a fictitious account property on PaymentIntent. Mapped facts do not include billing/card/customer objects.
+The four metadata entries are labels attached to the Stripe object so the shop can match it later. The request names this checkout and attempt, identifies version `"1"`, and carries the saved purchase hash. The adapter sends fixed integer money and `card` as the payment method. It provides no update, repricing, cancellation or refund operation.
 
-## All stock holds and the order become ready together
+Both create and retrieve return `ProviderPayment`. Its `ProviderFacts` contain the intent ID, status, requested and received amounts, currency, mode, account and four metadata strings. Missing metadata maps to `""`. The direct account comes from the checked client or, for a webhook, the signed endpoint context. There is no made-up account property on a PaymentIntent. The adapter also returns a transient client secret if Stripe supplied one. The start response discards it. For release to the browser, see [section 5.8](#section-5-8). [Provider contract][b-protocol] · [Account lookup and mapping][b-provider]
 
-The quote's stock read is only an early rejection. Another buyer can reserve stock before readiness. A **conditional update** changes a database row only while a predicate is still true; the returned affected-row count tells the service whether the reservation actually succeeded.
+<a id="section-5-6"></a>
+
+### 5.6 A third SQL transaction saves the real Stripe ID
+
+**Reads.** Reacquire the control and session locks. A worker whose token differs or whose lease has expired returns the current view. For the fencing check and takeover after a crash, see [section 6.2](#section-6-2) and [section 6.5](#section-6-5).
+
+The attempt carries two identifiers for different jobs. In the first transaction, LiliShop derives `checkout-v1:<attempt-guid>:create` from the attempt’s GUID and stores it in `CheckoutPaymentAttempts.ProviderKey`. On the way to Stripe, that value passes through `ProviderRequest.IdempotencyKey` and `RequestOptions.IdempotencyKey`. There is no SQL column named `IdempotencyKey`. A lost reply leaves the create key intact. The association transaction below fills a different column with the ID Stripe actually returned. [Start and preparation][b-service] · [Request records][b-protocol] · [Stripe adapter][b-provider]
+
+**Writes.** Check the returned provider facts against the expected purchase and require an ID starting with `pi_`. On a match, fill `CheckoutPaymentAttempts.PaymentIntentId` if it was null and commit. **This commit is deliberately separate from order creation.** If the stock transaction fails a moment later, SQL can still tell the next worker to retrieve `pi_example65`. The preparation lease stays in place for the next transaction. If the facts conflict, record `provider_prepare_mismatch`, review/pause and clear the claim. If the call threw earlier and cancellation was not requested, a separate transaction clears only the matching claim and records `provider_outcome_uncertain`. The outcome could already exist at Stripe. There is no placeholder ID.
+
+<a id="all-stock-holds-and-the-order-become-ready-together"></a>
+
+### 5.7 A fourth SQL transaction reserves both units and creates order 123
+
+**Reads.** Lock the control and session again, read the attempt and check **the same token and expiry a second time**. The first check protected the Stripe association. This check protects stock and order creation in a later transaction. For this work the session must still be `Preparing` and unexpired. The expected unconfirmed provider states are `requires_payment_method` and `requires_confirmation`. A different state goes to review with `provider_not_unconfirmed`.
+
+**Writes.** Clear the lease fields in this transaction. If the purchase is no longer eligible, do no stock or order work. An expired `Preparing` session becomes `Expired`. On the eligible path, use the saved lines in ascending variant ID order. A **conditional update** changes a stock row only if enough units are still available at the instant of the write.
 
 ```csharp
                 foreach(var line in p.Lines.OrderBy(x => x.VariantId))
@@ -359,60 +463,55 @@ The quote's stock read is only an early rejection. Another buyer can reserve sto
                 }
 ```
 
-Source: [backend `Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs`, line 166](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs#L166).
+[backend `Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs`, line 166](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs#L166).
 
-The readiness transaction processes saved lines in ascending variant ID order. For each line it increments `QuantityReserved` only if `QuantityOnHand - QuantityReserved >= line.Quantity`. Anything other than one affected row raises `reservation_failed`. It adds an `InventoryReservation` bound to the attempt, variant, real provider ID, quantity and the exact checkout expiry. It adds a `Reserve` inventory ledger entry too. A ledger is a saved history of stock movements; this entry records reservation, not sale.
+For the customer's two units, `QuantityReserved` goes up by two. `QuantityOnHand` stays where it was. A hold in `InventoryReservations` links this attempt, real Stripe ID, variant, exact quantity and checkout expiry. Its status is `Active`. A ledger entry in `InventoryTransactions` records `Reserve`. Every line must update exactly one stock row. The earlier stock check during quoting cannot promise that another buyer has left the units available.
 
-After all lines, the service loads the delivery identity, constructs existing `OrderItem`/`ProductItemOrdered` snapshots from the purchase, copies SKU/variant description/attribute JSON, and creates an `Order` with `PaymentFlowVersion=1` and `CheckoutAttemptId`. `Order.CaptureMoneySnapshot(p.Shipping,p.Currency)` saves the agreed shipping and total using the existing money-snapshot domain rules. The first save obtains the order ID. The next save links `session.OrderId`, sets `Ready` and clears the preparation reason. **Both saves and every conditional counter update belong to the same transaction.**
+After the final hold, read the delivery identity. Build `OrderItem` and `ProductItemOrdered` from the saved product facts, including SKU, variant description and attribute JSON. Create the pending order with the buyer email, address, subtotal, provider ID, `PaymentFlowVersion=1` and `CheckoutAttemptId`. `Order.CaptureMoneySnapshot(p.Shipping,p.Currency)` fixes shipping, total and currency. The first `SaveChangesAsync` obtains the order ID. The second saves `CheckoutSessions.OrderId`, `State="Ready"` and `ReviewReason=null`. **Both saves, every counter and every ledger row share one commit.**
 
-If a later line cannot reserve, disposing the failed transaction rolls back earlier counter increments, holds, ledger rows and order writes. A new transaction records `ReviewRequired`/`reservation_failed` for the still-owning worker and clears its lease. That branch does not call `Pause`; it is a local stock failure, rather than the shared financial-mismatch review helper. Other persistence exceptions propagate as temporary API failure; the persisted provider ID and original lease support later retrieval/reclaim.
+If a later line fails, `reservation_failed` unwinds the whole transaction. An earlier successful stock update also rolls back. In a separate transaction the still-owning token can record `ReviewRequired` and `reservation_failed` and clear the lease. This stock failure does not pause other customers. Other persistence errors propagate as temporary failures. The separately committed `PaymentIntentId` remains available. EF's `ExecuteUpdateAsync` bypasses tracked entity save guards. The explicit transaction and row-count check do the work here. [EF conditional updates](https://learn.microsoft.com/en-us/ef/core/saving/execute-insert-update-delete)
 
-Multiple `ExecuteUpdateAsync` calls do not form an all-or-nothing group by themselves. LiliShop supplies the enclosing transaction and checks affected rows explicitly. Those updates bypass EF's tracked-object save guards, which is another reason to separate conditional inventory SQL from tracked evidence mutation. [Microsoft EF update and transaction behavior](https://learn.microsoft.com/en-us/ef/core/saving/execute-insert-update-delete).
+<a id="confirmation-is-a-controlled-release-of-authority"></a>
 
-Reservation is not final deduction. In the 65 EUR example, two units remain on hand and two become reserved. No `Deduct` ledger entry, invoice or shipping action is produced by preparation or financial verification.
+<a id="section-5-8"></a>
 
-## Confirmation is a controlled release of authority
+### 5.8 The browser asks for permission to confirm payment
 
-`CheckoutController.Confirmation` calls `ConfirmationAsync(owner,id)`. In its first SQL transaction, the method runs `Admit`, locks the session, checks ownership, loads the attempt and requires `Ready`, unexpired lifetime and `BoundAsync=true`. It copies the real PaymentIntent ID and commits before calling `provider.RetrieveAsync`.
+Order `123` is `Pending`, the session is `Ready`, and two units are reserved. To allow card confirmation, the server must check the customer still owns it, the two units are still held and the 65 EUR payment still matches. `CheckoutController.Confirmation` delegates to `ConfirmationAsync`.
 
-After retrieval, a new transaction repeats admission and ownership checks. It compares provider facts, then repeats readiness, expiry and complete local binding checks. This second admission check is essential: an administrator can pause while the network request is in flight. A pause in that interval must withhold the secret.
+| Where | What the code reads or writes |
+|---|---|
+| First confirmation transaction | Read and lock `CheckoutControls` and the session. Check admission and owner. Load the attempt, require `Ready`, valid expiry and `BoundAsync`. This reads the order, delivery identity, saved lines and address, stock counters and holds. Copy the real `PaymentIntentId` and commit. |
+| Outside SQL | Retrieve the known intent from the checked provider account. Keep the facts and client secret in memory. |
+| Final confirmation transaction | Read the control, locked session and attempt again. Repeat admission and ownership. Compare provider facts. Repeat readiness, expiry and all local binding checks. A mismatch can write review state, a pause and an audit row, and commit. The ordinary read-only result leaves this transaction by disposal. |
 
-`Matches` is the common financial identity comparison:
+A pause can happen **during** the retrieval. If LiliShop checked permission only before the call, it could hand out a fresh secret after the operator paused starts. The second check closes that window.
 
-```csharp
-    internal static bool Matches(CheckoutSession s,CheckoutPaymentAttempt a,ProviderFacts f,bool captured) =>
-        (a.PaymentIntentId is null || a.PaymentIntentId==f.PaymentIntentId) && f.Amount==a.AmountMinor
-        && f.Currency==a.Currency && f.Account==a.ProviderAccount && f.LiveMode==a.LiveMode
-        && f.CheckoutId==s.Id.ToString() && f.AttemptId==a.Id.ToString() && f.Version=="1" && f.PurchaseHash==s.PurchaseHash
-        && (!captured || f.Status=="succeeded" && f.AmountReceived==a.AmountMinor);
-```
+| What the final check finds | What the browser receives |
+|---|---|
+| Provider identity, amount or metadata conflict | A review view without a secret. The service records `provider_confirmation_mismatch` and pauses starts. |
+| Local readiness, expiry or binding fails | HTTP 409 `checkout_not_ready`. |
+| Stripe is already `processing` or `succeeded` and the local checks pass | A `Verifying` view with a null secret. SQL can still say `Ready` while LiliShop waits for the signed event. |
+| `requires_payment_method`, `requires_confirmation` or `requires_action`, with a nonblank secret and all checks passed | A `ConfirmationView` authorizing the owner's browser to confirm this intent. |
+| Another provider state, or an empty secret where one is needed | HTTP 409 `provider_not_confirmable`. |
 
-Source: [backend `Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs`, line 228](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs#L228).
+A **client secret** gives the owner’s browser temporary permission to confirm this particular PaymentIntent. Possessing it or reaching a success page does not prove that the 65 EUR was paid. After Stripe replies, Angular reads LiliShop’s status. The server verifies payment against the signed receipt and local purchase.
 
-For preparation, a null local provider ID is permitted because the first real association has not been saved yet; preparation separately requires a `pi_` prefix. For confirmation and receipt application, other guards require that an actual ID already exists. `captured=false` checks expected amount and identity but not successful capture; `captured=true` additionally requires `succeeded` and exact `AmountReceived`.
+These paths do not save the client secret in SQL, the basket, the browser's retained identity or a navigation URL. A local pause, cancellation or expiry can block a future release. The shop's 20-minute SQL deadline does not revoke a secret that Stripe has already allowed the browser to use.
 
-`BoundAsync` checks the local purchase in depth:
+### 5.9 The customer confirms with Stripe
 
-1. Session flow version is 1, recomputed purchase hash matches, and order/provider IDs exist.
-2. The loaded order is `Pending`, version 1, linked to this attempt/provider, and uses the saved delivery ID and buyer email.
-3. The existing order money snapshot is complete. Subtotal/shipping/total/currency match the purchase; the purchase has version 1 and converts to the attempt's exact expected minor units/currency.
-4. Serialized shipping address equals the saved address, and order item count matches saved line count.
-5. Each line matches product ID/name/image, variant ID, quantity, unit price, SKU, description and attributes. Its stock counter has at least the required reserved quantity, and on-hand quantity covers total reservations.
-6. The attempt has exactly the saved number of holds. Every saved variant has an active hold with matching quantity/provider ID, the exact checkout expiry and an expiry later than `Now`.
+**No checkout SQL transaction is open.** Angular calls `stripe.confirmCardPayment` only after it receives that authorization. Stripe Elements supplies the card details. The customer may have to complete **strong customer authentication (SCA)**, such as a bank challenge. The browser callback never updates `Orders.Status`, clears the basket or authorizes shipping. For the status check after confirmation, see [section 5.8](#section-5-8). A status GET reads the owner's saved session and attempt with no tracking, no provider call and no explicit snapshot transaction. Its separate reads can observe nearby moments.
 
-The check compares delivery identity, not today's tariff or a mutable delivery label. It compares saved product data, not current catalog prices. It does not prove every global stock ledger fact; it checks the local bindings and backing counters the protocol currently uses.
+<a id="signed-receipts-enter-a-durable-inbox"></a>
 
-If provider facts conflict, `Review` records `provider_confirmation_mismatch`, pauses starts and returns a view with no secret. If binding/lifetime/readiness fails, confirmation returns 409 `checkout_not_ready`. If Stripe says `processing` or `succeeded`, the result contains response state `Verifying` and no secret. Otherwise the status must be `requires_payment_method`, `requires_confirmation` or `requires_action`, and the secret must be nonblank; failure is 409 `provider_not_confirmable`.
+### 5.10 The webhook endpoint saves the signed receipt
 
-The second transaction is disposed when returning the read-only confirmation result; it need not commit a new financial fact. No client secret is persisted in SQL, the basket, browser identity storage or a navigation URL by these paths. A secret already handed to a browser can still be used after local pause, cancellation or expiry. Those controls prevent another release; they cannot retract existing provider authority.
+The endpoint is `POST /api/payments/webhook`. Stripe signs the request and sends `Stripe-Signature`. The endpoint accepts at most 1,048,576 bytes (1 MiB). Signature checking uses the **unmodified** raw body. The request proves its origin through the signature and endpoint configuration. It does not need the customer's login token.
 
-## Signed receipts enter a durable inbox
+Before SQL, `ReceiveAsync` checks `WebhookSecret` and `ExpectedAccountId` and calls `EventUtility.ConstructEvent(raw,signature,secret,throwOnApiVersionMismatch:false)`. A `StripeException` yields 400 `invalid_signature`. A JSON parse exception yields 400 `invalid_payload`. The event ID must be present and at most 100 characters. Account, event type and API version also have 100-character limits. Unusable identity yields 400 `invalid_event_identity`. Missing signing/account configuration yields 503 `webhook_context_not_configured`.
 
-`POST /api/payments/webhook` accepts at most 1,048,576 bytes under the controller's request-size limit. It reads the raw body and passes it with `Stripe-Signature` to `CheckoutInboxService.ReceiveAsync`. This route uses provider signature authentication, not customer JWT authorization.
-
-The service requires configured `WebhookSecret` and `ExpectedAccountId`, otherwise it raises 503 `webhook_context_not_configured`. It calls Stripe.net `EventUtility.ConstructEvent(raw,signature,secret,throwOnApiVersionMismatch:false)`. `StripeException` becomes 400 `invalid_signature`; a JSON parse exception becomes 400 `invalid_payload`. Event ID must be present and at most 100 characters; account, event type and API version have corresponding size checks.
-
-Signature verification must use the unmodified raw request. Stripe also warns that event delivery can repeat and arrive out of order. LiliShop's inbox and non-regressing financial checks address those conditions locally. [Stripe webhook guidance](https://docs.stripe.com/webhooks).
+**Receipt transaction.** Lock the control row and look in `PaymentInbox` by `(ProviderAccount,EventId)`. Insert the signed event identity, context, receipt time, payload hash, selected facts and initial classification, or use the existing receipt on redelivery. A review that requires a pause also writes `CheckoutControls` and `CheckoutControlAudits`. For intake outcomes and the HTTP response, see [section 6.3](#section-6-3).
 
 ```mermaid
 sequenceDiagram
@@ -434,21 +533,175 @@ sequenceDiagram
     D-->>W: "Commit Completed, Ignored or Review"
 ```
 
-The sender's HTTP acknowledgement is distinct from worker acknowledgement. The former promises only that SQL accepted the receipt; the latter classifies completed local processing. A worker may run much later. No immediate job enqueue is required for receipt durability.
+### 5.11 The background worker claims, applies and acknowledges
 
-### What is retained and how repeated receipts behave
+A background worker is code that runs even after the browser has closed. Hangfire schedules it to poll SQL. `ProcessOneAsync` calls the following three methods in order. Each starts a new control-row transaction.
 
-For a direct-account event with no `receipt.Account`, the configured expected account supplies context. A different explicit account or event mode produces `provider_context_mismatch`; an API version different from `StripeConfiguration.ApiVersion` produces `unsupported_api_version`. API mismatch is deliberately classified after signature validation instead of being rejected by SDK deserialization. These receipts are saved as `Review`, and starts are paused with an audit row.
+| Transaction | What it reads | What it can commit |
+|---|---|---|
+| `ClaimAsync` | In `PaymentInbox`, the oldest ID that is `Pending` or is `Processing` with an expired lease. | `State="Processing"`, fresh `LeaseToken`, two-minute `LeaseUntil` and `DeliveryAttempts + 1`. Return the row ID and token. If no eligible row exists, there is no claim. |
+| `ApplyAsync` | The same receipt's state, token, deadline, facts, event type and context. For a known attempt, the attempt, locked session, and when necessary order, lines, holds, counters or prior handoff. | For the first valid success, write the attempt's verification evidence, session state, paid order and one blocked handoff. Other branches can record a reason, review and pause, or leave financial state alone. The receipt is still `Processing`. |
+| `AcknowledgeAsync` | The same inbox row, current state, token, expiry and reason. | `Completed`, `Ignored` or `Review`, plus `CompletedAt`. Clear the inbox claim. A stale worker cannot acknowledge for its successor. |
 
-For a PaymentIntent object, `StripeCheckoutProvider.Map` extracts the curated facts. Other object types save JSON `null`. The inbox stores event identity/type/API version/mode, local receive time, a hash of the original raw body and the serialized curated facts. It saves no raw payload, client secret, billing object, card details or customer object. The raw hash lets the application compare repeated identity without retaining those fields.
+For the difference between HTTP acceptance and worker acknowledgement, including a matching decline, see [section 6.3](#section-6-3) and [section 8.1](#section-8-1). [Worker implementation][b-inbox]
 
-Inside the shared SQL lock, `ReceiveAsync` looks up `(ProviderAccount,EventId)`. A new ordinary receipt is `Pending`. An identical raw hash is an accepted no-op, including when already completed. A different raw hash under the same account/event ID changes the existing receipt to `Review`, records `event_identity_payload_conflict` and pauses. It preserves the original facts/hash rather than overwriting the evidence. Whitespace changes also change a raw-text hash; this is deliberately not a semantic JSON comparison.
+### 5.12 Where this checkout ends
 
-Only a successful commit permits HTTP 200. `CheckoutProblem` becomes a Problem Details response with its status and code as title. Other non-cancellation exceptions become 503 `webhook_not_persisted`. A storage failure therefore asks the provider to retry instead of falsely acknowledging work. Accepted `Review` receipts still return 200 because they are durably retained; this does not promise that an order was fulfilled or even financially verified.
+For the handoff created by the financial commit and what still has to happen to order `123`, see [section 6.6](#section-6-6) and [section 7](#section-7).
 
-## The worker verifies money before recording it
+### What you would see in SQL for order 123
 
-`ClaimAsync` begins a control-row transaction and selects the oldest ID whose state is `Pending`, or `Processing` with an expired lease. It gives the row a new token, a two-minute lease, state `Processing` and an incremented `DeliveryAttempts`, then commits. The global SQL lock makes competing claims serial rather than relying on an in-memory queue.
+Read down the table as if you were refreshing a database viewer. These are sample observations immediately after the indicated boundary, assuming no other transition has happened yet.
+
+| Last completed action | Session state and order link | Attempt or receipt evidence | What remains to be done |
+|---|---|---|---|
+| Start commit | `Preparing`, `OrderId=null` | `AmountMinor=6500`, `Currency="eur"`, `ProviderKey` saved, `PaymentIntentId=null` | Contact Stripe using this attempt. |
+| Claim commit | `Preparing`, no order | Token, two-minute lease and first-create window saved | The SQL lock is already released. The network operation may start. |
+| Stripe creates the intent, but its reply is lost | Can still be `Preparing`, no order | Local `PaymentIntentId` can still be null | Retry safely within the window. The absence of a local ID cannot tell you whether Stripe has one. |
+| Association commit | `Preparing`, no order | `PaymentIntentId="pi_example65"` | Make the local order and holds ready. Recovery can now retrieve this exact intent. |
+| Readiness commit | `Ready`, `OrderId=123` | Attempt claim cleared. Two units held. Order `Pending`. | Authorize confirmation and wait for evidence of payment. |
+| Success receipt commit | Can still be `Ready`, order 123 | Inbox `evt_example65` is `Pending`. `VerifiedAt` is null. | The worker can now check the receipt. See [section 8.1](#section-8-1). |
+| Financial apply commit | `PaymentVerified`, order 123 | `VerifiedEventId="evt_example65"`, order `PaymentReceived`, one blocked handoff, inbox still `Processing` | Acknowledge the inbox row. The two units are still reserved. |
+| Worker acknowledgement | `PaymentVerified`, order 123 | Inbox `Completed`, `CompletedAt` set, inbox lease cleared | The handoff remains `BlockedAwaitingA5`. |
+
+## 6. The checks that make retries safe
+
+Suppose you open SQL Server and see three things at once: order `123` is `PaymentReceived`, its fulfillment handoff is `BlockedAwaitingA5`, and the Stripe receipt is still `Processing`.
+
+That is a valid state. A worker may have committed the financial result and stopped just before it acknowledged the receipt. The next worker has to finish processing the message **without recording the 65 EUR a second time**. This chapter explains how it knows what to do.
+
+<a id="section-6-1"></a>
+
+### 6.1 Idempotency depends on what is being repeated
+
+Follow the same purchase through three different retries. A browser retry carries `RequestKey` back to LiliShop. An uncertain create carries the persisted `ProviderKey` back to Stripe. A repeated webhook carries `EventId` back to the inbox. Each receiver uses the identity for **its** operation. Reusing an event ID to identify a purchase would miss two distinct success events about the same underlying payment.
+
+| Repeat | What protects the 65 EUR purchase |
+|---|---|
+| Same start from the same owner | SQL enforces uniqueness of `(OwnerId,RequestKey)`. The same normalized input reuses the saved purchase. Different input under that key gets 409. A new key or another owner can represent a genuinely separate purchase. |
+| Same create, uncertain Stripe reply | The original expected amount, currency, account, mode, metadata and key survive in SQL. Retry the same create inside the safe window. Once the real ID is known, retrieve it. |
+| Two workers prepare the same checkout | One attempt per checkout, a short lease and two checks before publishing prevent two workers from creating independent local readiness results. |
+| Same signed event delivered twice | `(ProviderAccount,EventId)` is unique. An identical raw hash needs no new row. A conflicting payload keeps the first evidence and enters review. |
+| Two different success events report the same money | The verified attempt, matching successful facts hash and unique handoff together show that the shop already applied this payment. The second message can finish without a second financial effect. |
+
+Look at the last row. Stripe can send two genuinely different messages about one payment. Both deserve an inbox row. LiliShop can acknowledge both and still record the 65 EUR only once.
+
+Where does the create key come from? Take the attempt GUID and form `checkout-v1:<attempt-guid>:create`. The result lives in `CheckoutPaymentAttempts.ProviderKey`. The Stripe adapter passes that value as `RequestOptions.IdempotencyKey`. Looking for a SQL column called `IdempotencyKey` would send you to the wrong place.
+
+#### Why the code keeps two checkout hashes
+
+`RequestHash` answers, “Is the caller asking for the same purchase input?” `PurchaseHash = Hash(PurchaseJson)` answers, “Is this the exact purchase the server priced?” The first protects retries. The second travels in Stripe metadata and gets recomputed when the service checks the order. The attempt also stores expected money and provider identity in typed columns. A client cannot supply trusted prices or a paid flag. The basket ID helps find the corresponding basket, but a Redis basket or a provider ID in that basket cannot establish ownership or payment.
+
+`CheckoutProtocol.Json<T>` uses default `System.Text.Json` serialization. Internal evidence uses the records' PascalCase names. HTTP JSON uses camelCase. `Hash` computes SHA-256 over UTF-8 bytes and returns uppercase hexadecimal. `Parse<T>` reads the saved JSON and rejects a null result. This checks exact serialized text. It makes no claim that all equivalent JSON representations produce the same hash.
+
+Hashes help detect changes. They cannot authenticate a Stripe event or hide the buyer's address. Someone with access to both a value and its hash could change both. The signature, restricted writes, database keys and checks against the order and holds each do a different job. `PurchaseJson` contains readable address data.
+
+#### Why 65 EUR becomes 6500
+
+The currency rule in this version accepts EUR, USD and GBP with two decimal places. It uses the order's existing money validator, limits the total to `999999.99`, and sets minimums of 50 minor units for EUR/USD and 30 for GBP. Unsupported currency gives 422 `currency_not_supported`. Unsupported precision, range or minimum gives `amount_not_supported`. The database separately checks positive bounded minor units.
+
+```csharp
+    public static long Minor(decimal total, string currency)
+    {
+        var minimum = currency switch { "eur" or "usd" => 50L, "gbp" => 30L, _ => throw new CheckoutProblem(422,"currency_not_supported") };
+        if (!Order.IsValidMoney(total) || total > 999999.99m || total * 100 < minimum)
+            throw new CheckoutProblem(422,"amount_not_supported");
+        return checked((long)(total * 100));
+    }
+```
+
+[backend `Main/LiliShop.Infrastructure/Checkout/CheckoutProtocol.cs`, line 46](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutProtocol.cs#L46).
+
+A version-1 buyer must be authenticated and have a confirmed email. Products must resolve to active, stock-tracked variants. Payment uses automatic card capture. LiliShop implements no guest checkout, exchange-rate conversion, manual capture or general handling of zero- and three-decimal currencies in this flow. Stripe's currency rules cover more cases. [Stripe currency units](https://docs.stripe.com/currencies)
+
+<a id="short-transactions-use-a-common-sql-lock"></a>
+
+<a id="section-6-2"></a>
+
+### 6.2 The SQL lock ends before the lease does
+
+Imagine two application instances, **worker A** and **worker B**, both trying to prepare order `123`. While A is writing to SQL, the database can make B wait. But A also has to call Stripe, and LiliShop closes the SQL transaction before making that call. How does B know someone is still working?
+
+**While changing SQL**, `BeginAsync` clears the scoped EF context's tracked objects, requires SQL Server, begins a transaction and loads control row 1 with `UPDLOCK,HOLDLOCK`. An update lock coordinates writers. `HOLDLOCK` gives this table reference serializable semantics through transaction completion. A competing protocol transaction must wait to take that lock. The method disposes the transaction if acquiring the row fails.
+
+```csharp
+    internal async Task<(IDbContextTransaction Transaction,CheckoutControl Control)> BeginAsync(CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        if(!db.Database.IsSqlServer()) throw new CheckoutProblem(503,"sql_server_required");
+        var tx=await db.Database.BeginTransactionAsync(ct);
+        try { return (tx,await db.CheckoutControls.FromSqlRaw("SELECT * FROM CheckoutControls WITH (UPDLOCK,HOLDLOCK) WHERE Id = 1").SingleAsync(ct)); }
+        catch { await tx.DisposeAsync(); throw; }
+    }
+```
+
+[backend `Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs`, line 22](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs#L22).
+
+`LockedSessionAsync` can then lock a specific session by its GUID using parameterized SQL, or throw 404. Control first, session second is the lock order for these transitions. Clearing tracking avoids stale entities from the previous transaction. These services need their scoped context for protocol work. Clearing it could also discard unrelated unsaved edits if another caller tried to share it.
+
+The singleton makes conflicting protocol changes wait across different application instances. It also makes unrelated checkouts that follow this protocol compete for row 1. The first quote runs under this lock too. The tests establish ordering under controlled races. They do not measure production capacity. Direct SQL and unrelated legacy writers do not acquire this lock just because it exists. [SQL Server table hints](https://learn.microsoft.com/en-us/sql/t-sql/queries/hints-transact-sql-table)
+
+<a id="leases-and-fencing-protect-work-outside-sql"></a>
+
+**While waiting for Stripe**, A relies on a **lease**. Think of a temporary parking permit with a unique number and an expiry time. SQL stores the number in `LeaseToken` and the time in `LeaseUntil`. Committing the claim releases the SQL lock. Those two values remain on the attempt. There is no open checkout transaction during the network call.
+
+**Next, A saves a temporary claim.** Here are the actual lines that acquire and check the preparation lease. They come from different transactions in `PrepareAsync`.
+
+```csharp
+            token=Guid.NewGuid(); attempt.LeaseToken=token; attempt.LeaseUntil=Now.AddMinutes(2);
+```
+
+```csharp
+            if(a.LeaseToken != token || a.LeaseUntil <= Now) return View(s,a); // stale worker cannot publish readiness
+```
+
+Suppose A gets a two-minute lease and takes three minutes to return from Stripe. At that point B can take a new token, use the same provider operation and finish preparation. When A returns, its permit number no longer matches. Even if nobody has replaced A's token yet, an expired deadline still prevents publication. In both cases A returns the current view.
+
+Even a valid Stripe reply in A’s hands cannot give A permission to write after its lease expires.
+
+**Why check twice?** Saving the provider ID and saving readiness are separate commits. A may still own the first write and lose permission before the second. `PrepareAsync` checks the token **and** the deadline once before associating the real `pi_` ID and again before touching reservations and the order. The inbox uses the same idea on its own row, before financial application and again before worker acknowledgement. These are separate leases. [Checkout preparation][b-service] · [Inbox worker][b-inbox]
+
+| How ownership ends | What actually happens to the fields |
+|---|---|
+| Normal preparation | The association commit keeps the claim. The readiness transaction clears both fields and commits them with the order and holds. A still-current worker also clears them on a handled provider mismatch or when the readiness gate stops further work. |
+| Handled provider exception or stock failure | In a new transaction, the matching token can clear its lease and record the reason. The stock-failure cleanup runs after the stock transaction has rolled back. |
+| Local cancellation | Owner cancellation clears the preparation claim on an unverified session. It makes no remote Stripe cancellation call. |
+| Crash, request cancellation, unexpected SQL failure or very slow worker | The stored values can remain. Passing `LeaseUntil` makes the claim eligible for replacement. No timer needs to erase it first. No automatic renewal extends it. |
+| Normal inbox acknowledgement | A worker that still owns a live `Processing` row records its classification and `CompletedAt` and clears both inbox lease fields. A stale acknowledgement changes nothing. |
+
+| Policy | Source expression and role | Limit |
+| --- | --- | --- |
+| Checkout lifetime | New `CheckoutSession.ExpiresAt = Now.AddMinutes(20)` in `StartAsync` | Local readiness/confirmation and first financial verification must occur before this expiry. It does not expire a Stripe object remotely. |
+| Preparation and inbox leases | `Now.AddMinutes(2)` in `PrepareAsync` and `ClaimAsync` | Work may be reclaimed; no automatic lease renewal is implemented. A very slow legitimate worker can lose permission. |
+| Unknown-create window | First call saves `FirstCreateAt=Now`, `CreateDeadline=Now.AddHours(23)` | The application stops unknown create replay at the deadline. A known provider ID is retrieved, not recreated. |
+
+These durations are literal expressions in the methods. The **20 minutes** limit local purchase readiness, confirmation and first verification. The **two minutes** allow another worker to take over. The **23 hours** limit retries of an unknown Stripe creation after the first create boundary. None expires a remote PaymentIntent or extends a customer's stock hold. Stripe API v1 can prune an idempotency key once it is at least 24 hours old. Reusing unchanged parameters within the shorter local window avoids relying on indefinite retention. It cannot resolve every network error. [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests)
+
+<a id="what-is-retained-and-how-repeated-receipts-behave"></a>
+
+<a id="section-6-3"></a>
+
+### 6.3 The durable inbox makes HTTP 200 a promise LiliShop can keep
+
+Imagine sending 200 first. Stripe has a reason to consider the message accepted. If the process stops one instruction before the SQL insert, the next worker finds nothing to process. LiliShop commits the receipt first, then sends an empty HTTP 200. The order can still be `Pending` at that instant. Once the commit succeeds, even a crash before the HTTP response is safe for the stored evidence. Stripe can repeat its delivery. No separate job enqueue has to survive that instant.
+
+`ReceiveAsync` checks the signed event before attempting to interpret payment facts. The inbox service calls the Stripe.net signature utility on the original text. The SDK call allows an API-version mismatch through signature verification so the shop can retain the mismatch for review. For a direct-account event with no `receipt.Account`, use the configured expected account. Check the event mode as well. If the explicit account or mode disagrees, record `provider_context_mismatch`. If the signed API version differs from `StripeConfiguration.ApiVersion`, record `unsupported_api_version`.
+
+| Under the control-row lock | What SQL keeps or changes |
+|---|---|
+| New event, ordinary context | Save `Pending`, the identity and the selected facts. For a PaymentIntent the facts include ID, status, requested and received amounts, currency, account, mode and the four metadata values. Another object type yields the JSON text `null`. |
+| New event, wrong account/mode or unsupported API version | Save `Review` with its reason and pause starts. Add an audit row in the same commit. A signed message can deserve a 200 receipt and still need human review. |
+| Same account/event ID and same raw-text hash | Keep the existing row. An exact redelivery also leaves a completed or reviewed receipt alone. |
+| Same account/event ID and different raw-text hash | Keep the original payload hash and facts. Set the existing row to `Review` with `event_identity_payload_conflict` and pause. Even a whitespace change affects the raw-text hash. |
+| Database cannot commit | No 200. For unexpected non-aborted failures the endpoint returns 503 `webhook_not_persisted` so Stripe can retry. An intentional `CheckoutProblem` becomes Problem Details with its status and code as the title. |
+
+The retained envelope contains event ID, event type, API version, mode and receive time. `PayloadHash` is the hash of the raw signed text. `FactsJson` contains the selected facts. There is no raw body, client secret, billing record, card detail or customer object in the inbox. `DeliveryAttempts` counts local worker claims. It cannot tell you how many times Stripe made an HTTP call. [Webhook implementation][b-inbox] · [Stripe webhook guidance](https://docs.stripe.com/webhooks)
+
+<a id="the-worker-verifies-money-before-recording-it"></a>
+
+### 6.4 What must match before order 123 becomes paid?
+
+First the worker claims just one row. The oldest eligible receipt wins under the SQL lock. A previous worker's `Processing` row is eligible again when its lease has expired.
 
 ```csharp
         var (tx,_)=await checkout.BeginAsync(ct); await using(tx)
@@ -461,21 +714,56 @@ Only a successful commit permits HTTP 200. `CheckoutProblem` becomes a Problem D
         }
 ```
 
-Source: [backend `Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs`, line 53](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs#L53).
+[backend `Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs`, line 53](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs#L53).
 
-`ApplyAsync(id,token)` starts a new transaction. It returns without work unless state, token and lease still match. Only `payment_intent.succeeded` and `payment_intent.payment_failed` are financial event types in this implementation. Another type records `ignored_event_type`; acknowledgement later turns it into `Ignored`.
+`ApplyAsync(id,token)` does nothing unless the row is still `Processing` and the supplied token and deadline are valid. It recognizes `payment_intent.succeeded` and `payment_intent.payment_failed` as financial event types. For a local attempt, it uses `Matches` to compare the provider's report to the saved agreement.
 
-Missing facts record `missing_payment_facts` and pause. Otherwise the worker parses the attempt GUID from metadata and searches that local attempt. An absent attempt records `unmatched_or_legacy_payment`; it is retained for review without inventing an association or changing an old order. That unmatched branch does not itself pause all starts.
+```csharp
+    internal static bool Matches(CheckoutSession s,CheckoutPaymentAttempt a,ProviderFacts f,bool captured) =>
+        (a.PaymentIntentId is null || a.PaymentIntentId==f.PaymentIntentId) && f.Amount==a.AmountMinor
+        && f.Currency==a.Currency && f.Account==a.ProviderAccount && f.LiveMode==a.LiveMode
+        && f.CheckoutId==s.Id.ToString() && f.AttemptId==a.Id.ToString() && f.Version=="1" && f.PurchaseHash==s.PurchaseHash
+        && (!captured || f.Status=="succeeded" && f.AmountReceived==a.AmountMinor);
+```
 
-For a found attempt, the worker locks its session and checks the real saved provider ID, `Matches`, inbox account and mode. Expected amount (`Amount`) must be 6500 for our purchase; successful captured amount (`AmountReceived`) must independently be 6500. Checking only the requested amount would accept an incomplete capture. Currency, direct account, live/test mode, both local GUIDs, flow version and purchase hash must all agree. A failure records `financial_facts_mismatch` and invokes `Review`/`Pause`.
+[backend `Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs`, line 228](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs#L228).
 
-If the attempt was already verified, a matching stale failure cannot revert paid state or release holds. Another success must have the same curated facts hash and an existing handoff for the same attempt/order. Otherwise it records `verified_evidence_conflict` and pauses while preserving verified state. Event ID is outside `ProviderFacts`, so distinct event IDs with identical successful financial facts can acknowledge without making another handoff.
+Read that predicate in two passes.
 
-A matching failure before verification is only a decline observation. It neither marks the order paid nor changes it to `PaymentFailed`, and it does not release the hold. The customer may retry the same attempt while it remains valid. This avoids using delivery order as financial ordering.
+1. **Identify the payment.** Compare expected amount, currency, account, live/test mode, local checkout and attempt GUIDs, `flow_version="1"` and purchase hash. Match the real `PaymentIntentId` wherever one is already saved. During initial association the local ID can be null and the returned ID must start with `pi_`. Application of a receipt requires a saved provider ID and also checks the inbox's account and mode against the attempt.
+2. **Verify the capture.** For a success, the provider status must be `succeeded`. `Amount` must be 6500 **and** `AmountReceived` must be 6500. An intent requesting 6500 cents could have received less. Checking just the requested amount cannot establish payment. Confirmation and preparation use `captured=false` because they authorize steps before this proof exists.
 
-For a first success, the session must be `Ready`, its lifetime still valid, and `BoundAsync` true. A late capture after cancellation, expiry, missing snapshot or lost holds records `purchase_or_reservation_not_ready` and requires review. The payment evidence is retained even though safe local release is impossible. This is **reconciliation**: comparing provider observations with local records and deciding how discrepancies must be handled. It is not an automatic refund or a scan for unknown remote Stripe objects.
+For the **first** successful verification, `BoundAsync` also has to find the whole local agreement intact.
 
-After the checks, the order is loaded and required to remain pending. The financial changes are small but atomic:
+| Evidence read from SQL | Exact question |
+|---|---|
+| Session and purchase | Is `FlowVersion` 1? Does recomputing the hash of `PurchaseJson` give `PurchaseHash`? Do the real order and intent IDs exist? Is the parsed purchase version 1? |
+| Order and buyer | Is the saved order `Pending` and version 1, with this attempt, this intent, the same delivery ID and the same buyer email? |
+| Money | Is the order money snapshot complete? Do subtotal, shipping, total and currency match? Does the saved total convert to exactly the attempt's `AmountMinor` and `Currency`? |
+| Address and lines | Does the serialized shipping address match? Is the number of items the same? For each variant, compare product ID, name, image, variant ID, quantity, unit price, SKU, description and attributes. |
+| Backing stock | For each variant, does the reserved counter cover its saved quantity? Does `QuantityOnHand` cover all `QuantityReserved` units on that inventory row? |
+| Holds | Are there exactly as many attempt-bound holds as saved lines? Does each variant have an `Active` hold for exactly its quantity and provider ID, with the exact checkout expiry still in the future? |
+
+These checks use the saved delivery identity and product facts. A changed tariff, label or shelf price does not rewrite the agreement. They establish the local bindings the protocol uses. They do not audit the entire warehouse ledger. The session must still be `Ready`, with time remaining at verification. A success that reaches processing too late can need review even though money actually moved.
+
+| What the worker finds | Durable decision |
+|---|---|
+| Other event type | Record `ignored_event_type`. Acknowledgement will classify it as `Ignored`. |
+| Financial type with missing payment facts | Record `missing_payment_facts` and pause starts. |
+| Attempt metadata cannot identify a local attempt | Record `unmatched_or_legacy_payment` for review. This branch neither adopts an old order nor pauses all starts. |
+| Found attempt, wrong financial facts, identity or context | Record `financial_facts_mismatch` and call `Review`/`Pause`. Preserve any already-verified state. |
+| Matching failure before verification | Record the decline observation through completion of this receipt. Leave the order and holds alone. There is no `PaymentFailed` transition here. The customer may retry the same valid attempt. |
+| Matching late failure after verification | Preserve the paid order and reserved units. Event delivery order does not determine financial order. |
+| Another success on a verified attempt | Require the same curated facts hash and an existing handoff for that attempt/order. Event ID is outside `ProviderFacts`, so different event IDs can report the same result. A mismatch or missing handoff records `verified_evidence_conflict` and pauses while keeping the paid state. |
+| First success, but cancelled, expired, wrong state, incomplete purchase or lost holds | Record `purchase_or_reservation_not_ready` and call `Review`/`Pause`. Keep the provider evidence for reconciliation. |
+| Order unexpectedly no longer pending at the final write | Record `unexpected_order_state` and review. The earlier binding check normally catches this while the protocol lock is held. |
+| First success, all checks pass | Record the financial evidence, session, order and handoff together. |
+
+Try this with order `123`. If both amounts are 6500 and the currency is `eur`, but one of the two units no longer has an active hold, the money can be real while the purchase fails the local binding check. The worker keeps the evidence and sends the case to review. It cannot safely promise those two units to the customer.
+
+**Reconciliation** means comparing what Stripe reports with local evidence and deciding what to do about differences. A captured 65 EUR payment after the holds have expired needs a decision. A human may have to resolve it. This code issues no automatic refund and cannot discover arbitrary remote Stripe objects missing from SQL.
+
+Here are the financial writes. They sit inside one `SaveChangesAsync` and SQL commit.
 
 ```csharp
                             a.VerifiedAt=Now; a.VerifiedEventId=inbox.EventId; a.VerifiedFactsHash=factsHash;
@@ -483,11 +771,11 @@ After the checks, the order is loaded and required to remain pending. The financ
                             db.FulfillmentHandoffs.Add(new FulfillmentHandoff {Id=Guid.NewGuid(),AttemptId=a.Id,OrderId=order.Id,CreatedAt=Now});
 ```
 
-Source: [backend `Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs`, line 101](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs#L101).
+[backend `Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs`, line 101](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs#L101).
 
-The enclosing `SaveChangesAsync`/transaction commit persist `VerifiedAt`, `VerifiedEventId`, `VerifiedFactsHash`, `PaymentVerified`, cleared review reason, `OrderStatus.PaymentReceived` and the unique blocked handoff together. There is no network operation, inventory deduction, invoice, email or dispatch in that transaction. `unexpected_order_state` is a defensive review branch; the earlier binding check already rejects a nonpending order under this protocol's shared lock.
+<a id="acknowledgement-can-safely-occur-after-the-financial-commit"></a>
 
-### Acknowledgement can safely occur after the financial commit
+A separate transaction acknowledges the work. A null reason yields `Completed`, `ignored_event_type` yields `Ignored`, and another reason yields `Review`. All three classifications can have a `CompletedAt`. `ProcessOneAsync` returns false only when it had no claim.
 
 ```csharp
         var (tx,_)=await checkout.BeginAsync(ct); await using(tx)
@@ -499,77 +787,238 @@ The enclosing `SaveChangesAsync`/transaction commit persist `VerifiedAt`, `Verif
         }
 ```
 
-Source: [backend `Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs`, line 114](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs#L114).
+[backend `Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs`, line 114](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutInboxService.cs#L114).
 
-`AcknowledgeAsync` checks the same state/token/unexpired lease. It sets `Completed` for no reason, `Ignored` for `ignored_event_type`, or `Review` for another reason; records `CompletedAt`; and clears the lease. `ProcessOneAsync` composes claim, apply and acknowledgement, returning false only when no claim was available.
+<a id="recovery-replays-work-without-inventing-a-new-purchase"></a>
 
-If the process stops after receipt commit, polling later finds `Pending`. If it stops after claim, another worker can reclaim the expired lease. If it stops after financial commit but before acknowledgement, a reclaim sees already verified facts and the existing handoff, avoids a second financial effect and acknowledges. A stale token cannot acknowledge the new worker's row. This provides repeated processing with guarded effects; it is not a claim that the network delivered exactly once.
+<a id="section-6-5"></a>
 
-## Recovery replays work without inventing a new purchase
+### 6.5 How recovery chooses the next action
 
-`CheckoutMaintenance` receives `ShopDbContext`, `CheckoutService`, `CheckoutInboxService` and `TimeProvider`. `RunAsync` performs three bounded phases:
+| Last completed boundary | What survives | How the same purchase continues |
+|---|---|---|
+| Browser saved the key, no start reply | Original key and input in local storage. SQL may or may not have received the request. | Explicit resume can replay that key/input. If SQL already has the agreement, it reuses it. |
+| Start committed, before the create | Session and attempt, expected amount, currency, key and purchase. No remote success can be inferred. | Resume or maintenance prepares the existing attempt after checking state and lease. |
+| Claim committed, Stripe reply uncertain, or real ID could not be saved | First-create boundary and stable key in SQL. `PaymentIntentId` can still be null even if the remote object exists. | Recover the unknown ID within the 23-hour window using the same parameters/key. An active lease may first have to expire. Out of window, direct preparation records review. |
+| Stripe ID committed, readiness failed | Known real ID and original quote. Failed local stock/order writes rolled back. | A retry can retrieve the known object. A local stock failure already classified for review stays in review. |
+| Order and holds committed, browser disappears | Pending order, complete reservations and a `Ready` session. | The owner reads status or explicitly resumes. Confirmation checks the current state before releasing a secret. Reload alone never charges. |
+| Secret issued, checkout then cancelled, expired or paused | Local status and any released holds, plus the fact that the browser may still possess usable provider authorization. | Continue accepting signed events. A first capture that no longer binds safely enters review. |
+| Receipt committed, no job enqueued or HTTP reply lost | A durable inbox row. | The scheduled poll finds `Pending`. A repeat from Stripe uses the same stored event identity. |
+| Worker claimed, then stopped before apply committed | A `Processing` row and deadline, with no committed financial write from that failed transaction. | Reclaim once the lease expires. |
+| Financial apply committed, worker stopped before acknowledgement | Verified attempt, paid order and exactly one blocked handoff. Receipt may still say `Processing`. | Reclaim, check the existing facts and handoff, then acknowledge. The old token cannot acknowledge for the new worker. |
+| Receipt acknowledged | Final inbox classification and local completion time. | Identical delivery leaves the stored evidence intact. Review needs an operator decision. |
 
-1. Process up to 100 inbox claims. Each claim/application/acknowledgement has its own transaction.
-2. Select up to 100 expired, unverified sessions that still have active attempt-bound holds, then call `ExpireAsync` for each.
-3. Select up to 50 unverified attempts with no live preparation lease. They qualify when their session is `Preparing`, or when provider identity is unknown but a first call exists and the create deadline is still in the future. Call `PrepareAsync(0,id,recovery:true)` for each.
+Once the claim transaction ends, SQL releases its lock. Recovery reads the token and deadline still stored on the row. A live lease tells it to wait. After expiry it can take a new claim and continue from the last commit.
 
-The final selection orders by first-create time. Recovery bypasses browser `Admit` and owner checks, so pause does not strand accepted work. It still uses the persisted expected money/account/mode/key, token checks and provider adapter restrictions. A live or misconfigured provider remains blocked by the adapter. The internal `recovery` flag is not an HTTP request field.
+**What the scheduled job actually does.** `CheckoutMaintenance.RunAsync` uses `ShopDbContext`, the checkout and inbox services and an injected `TimeProvider`. Each run has three bounded passes.
 
-`ExpireAsync` locks the session/attempt and, when expiry has passed and the attempt has no `VerifiedAt`, calls `ReleaseAsync`. Active holds are ordered by variant; each decrements reserved quantity only if the counter can cover that hold. A mismatched counter raises 409 `reservation_counter_mismatch` and rolls the transaction back. Released holds change to `Released`, with a negative `ReleaseReservation` ledger entry. Repeated expiry/cancellation sees no active hold to release again. This path does not mark them with the legacy `Expired` enum value.
+1. Process up to **100** inbox claims, one receipt at a time. Claim, apply and acknowledge keep their own transactions.
+2. Select up to **100** expired, unverified sessions that still have active attempt-linked holds. Call `ExpireAsync` on each.
+3. Select up to **50** unverified attempts with no live preparation lease, ordered by first-create time. A session qualifies if it is `Preparing`, or if the provider ID is unknown, `FirstCreateAt` exists and `CreateDeadline` is in the future. Call `PrepareAsync(0,id,recovery:true)`.
 
-`CancelAsync` is owner-authorized but is available during pause. Any session other than `PaymentVerified` can release its unverified holds, become `Cancelled` and clear its preparation lease. `ReleaseAsync` independently refuses verified attempts. `ExpireAsync` and cancellation therefore preserve verified money and reserved units, even after the original 20 minutes. They make no Stripe cancellation/refund call and do not change the pending order to a cancellation status.
+Recovery skips browser admission/owner checks to continue accepted work while starts are paused. `recovery` is an internal argument. HTTP clients cannot set it. Recovery still uses the saved money, account, mode and provider key, the lease checks, and the adapter's own test/account restrictions. An unknown ID on a non-preparing row outside its deadline fails the second selection condition. The job does not automatically turn `ReviewRequired` into `Ready` or replay an inbox row classified `Review` or `Ignored`.
 
-The recurring Hangfire registration is `durable-checkout-recovery`, `service => service.RunAsync()`, cron `* * * * *`. `Program.cs` configures SQL Server Hangfire storage on `DefaultConnection` and calls `AddHangfireServer`. Receipt intake does not enqueue a job at all: the minute poll is the recovery mechanism. The existing Hangfire queue poll interval is 15 seconds, which is not the inbox lease duration or a guarantee of end-to-end completion latency.
+**Releasing stock.** `ExpireAsync` locks the session and reads its attempt. When the checkout has expired and `VerifiedAt` is null, `ReleaseAsync` visits active holds in variant order. It decrements `QuantityReserved` only when the counter covers the hold, sets the hold to `Released` and writes a negative `ReleaseReservation` ledger entry. A failed decrement gives 409 `reservation_counter_mismatch` and rolls the transaction back. A second release sees no active hold to release twice. The code uses `Released` here, not the legacy reservation status `Expired`.
 
-### Automatic recovery has explicit limits
+Expiry changes a session to `Expired` only from `Preparing` or `Ready`. It can release unverified holds in other states while leaving their state intact. `CancelAsync` checks the owner and can run during a pause. For an unverified session it releases holds, records `Cancelled` and clears the preparation claim. Both paths preserve verified money and reserved units even beyond the original 20 minutes. Neither calls Stripe to cancel or refund, nor changes the pending order to a cancelled order status.
 
-Inbox `Review` and `Ignored` are not claimable. A repeated identical event cannot replay a review row. A session already in `ReviewRequired` is not automatically returned to ready; unknown provider identity may still be recovered inside the safe create window, without reviving the purchase. A non-preparing unknown attempt outside that window does not match maintenance's second selection clause. There is no operator replay, refund operation or completed review dashboard.
+**Scheduling and limits.** `Program.cs` configures Hangfire on SQL Server using `DefaultConnection`, calls `AddHangfireServer` and registers `durable-checkout-recovery` with `service => service.RunAsync()` and cron `* * * * *` (every minute). Receipt intake never enqueues an immediate job. Hangfire's existing queue poll interval is 15 seconds. That interval says nothing about checkout lease length or a guaranteed completion time.
 
-Unexpected exceptions are not caught per row by `RunAsync`. They abort that invocation and leave a processing lease for later reclaim. There is no inbox-specific exponential backoff, poison-message maximum, dead-letter queue or automatic lease renewal. A repeatedly failing early row can delay later work after reclaim; the bounded batch is not a fairness or capacity guarantee. Hangfire provides the recurring execution infrastructure, while operational monitoring must detect the durable backlog and failures.
+`RunAsync` has no per-row catch. An unexpected exception can end the invocation and leave a lease to expire. There is no inbox-specific exponential backoff, maximum retry count, dead-letter queue for repeatedly failing rows, or automatic lease renewal. An early failing row can delay others after reclaim. Operators need the backlog age and errors, not just a count of scheduled runs. [Recovery job][b-maintenance] · [Hangfire registration][b-program]
 
-### The handoff is a contract with no consumer yet
+<a id="the-handoff-is-a-contract-with-no-consumer-yet"></a>
 
-`FulfillmentHandoff.Kind` is `FulfillVerifiedPaymentV1`; state is exactly `BlockedAwaitingA5`. That name means “verified payment is waiting for a safe fulfillment implementation.” It does not require the reader to know a project roadmap. The row stores its own GUID, unique attempt/order links and creation time. Tracked modifications/deletion are rejected. There are no processing lease, completion time or consumer methods on this type in the current source.
+<a id="section-6-6"></a>
 
-A future safe consumer must coordinate claim/reclaim/completion, per-line inventory idempotency, recovery after partial inventory work, invoice/email retries and operational resolution. Those are requirements for later work, not features supplied by this guide's source version. Verified holds remain reserved until that boundary is resolved; leaving ordinary sales open would accumulate paid but unfulfilled work.
+### 6.6 Why the handoff stays blocked
 
-Existing consumers explicitly avoid this work. `InventoryService.DeductForOrderAsync` rejects flow version 1; legacy hold lookup/release/expiry/active-quantity methods filter `CheckoutAttemptId == null`. `InvoiceService.CreateInvoiceForOrderAsync` can return an already existing invoice, then rejects creation for version 1. Its missing-invoice sweep selects only version 0. Thus old invoice recovery cannot bypass the blocked handoff. Existing invoice reading/PDF behavior remains independently available.
+For order `123`, a row of kind `FulfillVerifiedPaymentV1` and state `BlockedAwaitingA5` says the money matched and the next part of the system owes work. The worker writes the handoff inside the same transaction that sets `VerifiedAt`, `VerifiedEventId` and `VerifiedFactsHash`, marks the session `PaymentVerified` and records `PaymentReceived` on the order. The two units remain reserved. There is no `Deduct` ledger entry, invoice, email or dispatch on this path. Its own GUID, creation time, attempt link and order link are immutable through the guarded save paths. It has no completion time, claim fields or processing methods.
 
-## Controls, authorization and retired behavior
+Imagine a future fulfillment worker deducts the two units and then fails while creating the invoice. After restart it needs to find that deduction and retry the invoice. Running the whole operation again without checking could remove another two units from stock.
 
-`CheckoutControls` has exactly one permitted key, `Id=1`. Its seeded state is `NewFlowEnabled=false`, `StartsPaused=true`, revision 0, actor `migration` and timestamp `2026-10-23T00:00:00+00:00`. This is SQL seed data, not a process cache or a configuration-only flag.
+A safe consumer needs to claim and reclaim work, deduct each line at most once in effect, recover after a partial deduction, retry invoices and email, and leave an operator a way to resolve exceptions. Until that exists, opening sales would accumulate paid orders whose units remain held.
 
-`Admit` first rejects a disabled flow or paused starts with 503 `checkout_paused`. Even if both rollout flags admit, it requires all of the following: `AllowIsolatedTestConfirmation=true`, `LiveMode=false`, database name starting exactly `LiliShop_A4_`, and `ExpectedAccountId` starting `acct_`. Failure is 503 `fulfillment_release_not_ready`. The adapter independently requires an `sk_test_` key and a matching actual account. Flipping one control cannot make ordinary/live payment ready.
+The older services have explicit boundaries here. `InventoryService.DeductForOrderAsync` refuses version 1. Legacy lookups, release, expiry and active-quantity calculations use null attempt links. `InvoiceService.CreateInvoiceForOrderAsync` may return an invoice that already exists, then rejects new issuance for version 1. Its missing-invoice sweep selects only version 0. Existing invoice reads and PDFs remain available. Neither legacy sweep consumes a blocked handoff. [Inventory service][b-inventory] · [Invoice service][b-invoice]
 
-Browser start, resume and both confirmation transactions call admission. Status, cancellation, receipt intake, expiry, verification and internal recovery do not. A pause therefore stops new browser preparation/secret release while preserving the ability to learn what already happened. It cannot revoke a secret already issued.
+**The worker can safely finish the `Processing` receipt because the 65 EUR payment and its handoff already committed. Finishing that receipt leaves the two units reserved and the handoff blocked.**
 
-`CheckoutController` is authenticated and uses `ResponseCache(NoStore=true,Location=None)`. Ordinary checkout operations derive owner from a positive numeric identity claim; a missing/unusable claim produces 401 `authentication_required`. Owner lookup hides other checkouts behind 404. New start creation requires a database user with confirmed email and nonblank email; replay does not re-quote or repeat that new-buyer validation.
+<a id="section-7"></a>
 
-Control GET/PUT and audit GET add `[Authorize(Roles="SuperAdmin")]`. `UpdateControlAsync` requires a nonblank reason no longer than 250 trimmed characters, compares the supplied revision under the shared lock, writes the new flags, increments revision and appends an audit record. A stale revision returns 409 `control_revision_conflict`. Revision is an application compare-under-lock mechanism, not a SQL `rowversion` column or EF concurrency annotation.
+## 7. Why ordinary checkout stays closed
 
-`Pause` is the verifier's automated control update: `StartsPaused=true`, incremented revision, actor `payment-verifier`, current time and a new audit row. `Review` changes any nonverified session to `ReviewRequired`, sets its reason and calls `Pause`. Verified state remains verified. Not every review reason uses this helper: stock reservation failure and create-window expiry are local session review branches; unmatched legacy events remain inbox review without pausing.
+Suppose a customer asks, “I paid 65 EUR for order 123. Have you shipped my two items?” In the version described by article 0068, support can answer the payment question from SQL. To answer the shipping question, they would need evidence the system does not yet produce.
 
-The audit endpoint returns local SQL counts and small samples, not a provider dashboard. It includes legacy pending/paid/unresolved/duplicate/missing associations, legacy active holds, accepted/uncertain preparation counts, pending/reclaimed inbox, review groups, verified attempts, handoffs and recent control changes. `blockedHandoffs` currently counts all handoff rows because every implemented handoff is blocked. `uncertainPreparations` counts current reasons rather than all historical technical failures. The API does not discover remote provider objects missing from SQL, and there is no Angular control screen accompanying these endpoints.
+| What support can see | What it tells them |
+|---|---|
+| `Orders.Status = PaymentReceived` | LiliShop matched Stripe’s report of 6500 cents received to this order, its saved price and its active stock holds. |
+| Two units still reserved | The shop set those units aside. Financial verification left the on-hand quantity unchanged. |
+| One handoff in `BlockedAwaitingA5` | The shop recorded what fulfillment owes this customer. No worker in this version picks up that instruction. |
 
-### Old routes no longer start purchases
+**Why a worker matters.** Imagine the next version deducts the two units and then stops before creating the invoice. When it restarts, it must recognize that the deduction already happened, retry the invoice and handle the email. Otherwise one paid order could remove four units from stock. Saving the handoff gives that future worker a place to start.
 
-Authenticated `POST /api/orders` and `POST /api/payments/{basketId}` return 409 `legacy_checkout_retired` and do not call the old creation services. This remains true while new checkout is disabled. Clients built around “prepare basket intent, then create an order” must update; there is no fallback to that old path.
+**Why the test switch matters.** Setting `NewFlowEnabled=true` and `StartsPaused=false` opens only the SQL gate. The application also requires explicit permission for isolated confirmation, test mode, an isolated database and the expected Stripe account. During a pause, a customer who has already paid can still have their signed receipt stored and their payment verified.
 
-`PaymentService.UpdateOrderPaymentSucceededAsync` and `UpdateOrderPaymentFailedAsync` now return a failed `OperationResult<Order>` with `InvalidData`, without saving status, deducting stock or issuing an invoice. A provider ID by itself is insufficient authority. `HandleStripeWebhookAsync` also fails closed with an instruction to use the durable inbox. The old private status mutation and post-status diagnostic amount checker were removed. The constructor retains compatibility parameters for HTTP context/invoice service but no longer stores those dependencies or the old webhook secret.
+**What has to happen before release?** The team needs a fulfillment worker that can recover partial work, a real Stripe sandbox exercise covering confirmation, bank authentication, declines and delayed or repeated webhooks, a transition plan for old clients and unresolved payments, and a capacity test for the shared SQL lock. Article 0068 records the implementation before those release checks were complete. Later testing belongs to the companion article.
 
-The legacy internal `CreateOrUpdatePaymentIntentAsync` and its price/reservation helpers still exist, including their separate legacy settings. They are not the new orchestration and are unreachable through the retired start routes. Documentation of route retirement must not claim those helpers were deleted or made safe for a new release.
+[Later testing and hardening](https://github.com/jahanalem/LinkedIn2GitHub/blob/main/0070_Testing_and_Hardening_Checkout_and_Order_Recovery_in_LiliShop.md)
 
-`BasketController.GetBasketById` sets `ClientSecret` and `PaymentIntentId` to null before returning. `UpdateBasket` clears both on the mapped input before persistence. This removes basket-carried payment authority from public read/update behavior; it does not add authenticated basket ownership or guarantee that every old Redis record was scrubbed by migration. Basket deletion behavior is unchanged.
+### Implementation and test scope
 
-### Where immutability is enforced
+**Implemented.** LiliShop can accept a purchase for an authenticated, email-confirmed buyer, price it on the server, save its identity and money, and prepare one Stripe attempt. It can reserve all lines, authorize browser confirmation, store signed receipts, verify captured money against the order and holds, and save one blocked handoff. The local protocol can recover accepted work after the interruptions described above. Angular can restore a saved checkout, read its status, and clean up the matching basket after server verification.
 
-`ShopDbContext.SaveChanges` and its cancellation-token async override now call `ValidateCheckoutSnapshots` before existing order-money validation and timestamp work. Session identity/purchase/time fields and attempt expected identity/money fields cannot change through these tracked save paths. Existing nonnull provider ID, create-window fields and verified evidence cannot be replaced or cleared. Inbox receipt facts/identity are immutable; state/reason/lease are processing fields. Audit/handoff modifications and evidence deletion are rejected.
+**Still missing at this source version.** There is no safe fulfillment consumer, automated refund, remote orphan scan, operator replay or completed review dashboard. The implementation run did not exercise real Stripe sandbox create/retrieve, card confirmation, declines, SCA or webhook delivery. A provider adapter exists. A compiled adapter and a test double do not establish how the real account and API version behave. Production capacity was also unmeasured.
 
-`ValidateOrderMoneySnapshots` also prevents changing `Order.PaymentFlowVersion` or `CheckoutAttemptId`, in addition to existing saved-money guards. These are application-level tracked-write protections, not SQL triggers or a complete authorization boundary against direct SQL, bulk updates, every base EF overload or unrelated writers. SQL separately enforces keys, foreign keys, lengths and three new check constraints. `BoundAsync` supplies the deeper business consistency checks when money is used.
+<a id="controls-authorization-and-retired-behavior"></a>
 
-## API reference
+### Who can open or pause the flow?
 
-The base route comes from `BaseApiController`'s `api/[controller]`. The following paths use the usual lowercase form; ASP.NET route matching is case-insensitive. Checkout requests/responses use camelCase JSON. String state values are returned as stored or explicitly derived, rather than converted from a new state enum.
+`CheckoutController` requires authentication and uses `ResponseCache(NoStore=true,Location=None)`. The ordinary actions read a positive numeric owner from the identity claim. An unusable claim gives 401 `authentication_required`. Looking up another customer's checkout yields the same 404 as an absent checkout. A new purchase requires a confirmed, nonblank email on the database user. An exact replay reuses its saved buyer and quote.
+
+`Admit` first checks the SQL flags. Disabled flow or paused starts gives 503 `checkout_paused`. Even if the flags allow work, **all four** conditions below must hold. Otherwise the result is 503 `fulfillment_release_not_ready`.
+
+| Gate | Required value for isolated confirmation |
+|---|---|
+| Allow the test explicitly | `CheckoutPayment:AllowIsolatedTestConfirmation=true` |
+| Keep the provider in test mode | `CheckoutPayment:LiveMode=false` |
+| Use an isolated database | Database name starts exactly with `LiliShop_A4_` |
+| Name a direct provider account | `CheckoutPayment:ExpectedAccountId` starts with `acct_` |
+
+The adapter independently needs an `sk_test_` key and verifies the actual account ID. Start, browser resume and **both** confirmation checks apply admission. Status, local cancellation, webhook intake, expiry, verification and internal recovery remain available during a pause. A switch in SQL cannot enable live sales or take back an already-issued secret.
+
+Only a `SuperAdmin` can read or change the controls or read the audit. `UpdateControlAsync` validates a nonblank reason (at most 250 trimmed characters) and compares the submitted `Revision` under the control lock. On a match it writes both flags, the numeric actor as text, change time and the next revision, then inserts the matching audit. A stale revision yields 409 `control_revision_conflict`. SQL does not generate this revision as a `rowversion`. It is an application check under lock.
+
+The verifier uses `Pause` to set `StartsPaused=true`, increment the revision and record `payment-verifier`, the time and an audit row. `Review` saves a session reason and calls `Pause`. It sets `ReviewRequired` only if the checkout has not already reached `PaymentVerified`. A create-window expiry or an ordinary reservation failure can go to local review without pausing all starts. An unmatched legacy event can go to inbox review without a global pause.
+
+The audit endpoint counts what is in local SQL now. It cannot search Stripe for an unlinked payment. Its separate reads do not share one database snapshot. `uncertainPreparations` counts current `provider_outcome_uncertain` reasons, not historical outages. `blockedHandoffs` counts every handoff because all handoffs are blocked in this version. Find every counter, sample size and response field in the [API reference](#api-reference). There is no Angular controls screen.
+
+<a id="old-routes-no-longer-start-purchases"></a>
+
+### What became of the old routes?
+
+Authenticated `POST /api/orders` and `POST /api/payments/{basketId}` return 409 `legacy_checkout_retired`. Neither calls its former creation service, even when the new flow is disabled. Clients that first created an intent from a basket and then posted an order must change. Existing order, delivery and invoice reads still work.
+
+`PaymentService.UpdateOrderPaymentSucceededAsync` and `UpdateOrderPaymentFailedAsync` return a failed `OperationResult<Order>` with `InvalidData`. They cannot use a provider ID alone to change an order, deduct stock or create an invoice. `HandleStripeWebhookAsync` also fails closed and directs callers to the durable inbox. The change removed the old private status mutator and the diagnostic amount check that used to run after the status write. The constructor still accepts HTTP-context/invoice dependencies for compatibility but no longer stores them or the old webhook secret.
+
+The internal legacy `CreateOrUpdatePaymentIntentAsync` and its separate settings, price and reservation helpers still exist. The retired start routes cannot reach them. `BasketController.GetBasketById` nulls `ClientSecret` and `PaymentIntentId` before returning a basket. `UpdateBasket` nulls both after mapping and before storage. This change strips payment authority from public basket operations. It introduces no authenticated basket ownership, bulk scrub of old Redis entries or change to basket deletion. [Old orders route][b-orders] · [Payments routes][b-payments] · [Legacy payment service][b-legacy-payment] · [Basket controller][b-basket]
+
+### Which writes does the application protect?
+
+`ShopDbContext.SaveChanges` and the cancellation-token `SaveChangesAsync` override call `ValidateCheckoutSnapshots` before the existing order validation and timestamp work. These are **tracked-write guards**: they inspect changes EF has tracked before those save methods write them. Request, purchase, financial expectation and receipt evidence resist replacement or deletion. A provider ID, creation window or verification evidence that has been set cannot be cleared or overwritten on these paths. Audit and handoff rows reject later edits and deletion. The order guard also protects `PaymentFlowVersion` and `CheckoutAttemptId`.
+
+These rules are enforced in the application. Neither direct SQL, bulk updates nor every base EF overload passes through them. SQL enforces its own keys, lengths, foreign keys and three new checks. `BoundAsync` tests the agreement again before financial use. The [write-guard reference](#exact-tracked-write-immutability-sets) lists the exact field sets.
+
+### Before release
+
+The source calls for four pieces of work. Fulfillment must handle and recover partial work. A deliberate Stripe sandbox exercise must cover account and API version, create, retrieve, card confirmation, SCA, declines, delayed and duplicate signed deliveries. Operators need a reviewed transition for old clients, writers and unresolved legacy payments. The system also needs measured capacity, including contention on the single control row. No combination of configuration switches supplies this evidence.
+
+Operations needs an owner for captured money that cannot bind to an order, failed receipt commits, repeated worker exceptions and lease reclaims. Watch the oldest pending receipt and oldest blocked handoff. A small percentage of failures tells you little about a single unexplained duplicate or wrong-currency payment. During rollback, close starts, preserve the expanded schema and all evidence, and keep compatible receipt intake, recovery and review running. An old binary with the retired payment authority could undo the point of the change. [Recorded test evidence](#what-the-recorded-full-run-established) · [Local operation and migration](#local-use-and-the-current-operational-boundary)
+
+## 8. Common misunderstandings
+
+A customer buys two units at 30 EUR each and pays 5 EUR for shipping. They call about order `123`. You open the logs and see that Stripe sent `payment_intent.succeeded` and your webhook endpoint returned HTTP 200. **What can you tell the customer?**
+
+<a id="section-8-1"></a>
+
+### 8.1 What does HTTP 200 tell you?
+
+“We received Stripe’s message.” After checking the signature, LiliShop commits the receipt to `PaymentInbox` before it sends 200. If Stripe sends an identical copy, the existing receipt is enough. A signed event saved for review can also receive 200.
+
+To answer “Did you record my payment?”, follow the receipt to the payment attempt and order. To answer “Did you ship my items?”, you need fulfillment evidence. Here is what you could see at three different points for the same successful payment.
+
+| When you look | What you see in SQL | What you can tell the customer |
+|---|---|---|
+| Just after the receipt commits | The receipt is `Pending`. Order `123` can still be `Pending`. | “We received the payment notification. We still need to check it against your order.” |
+| After the worker verifies the money | The attempt has `VerifiedAt`. The session is `PaymentVerified`, the order is `PaymentReceived`, and the handoff is `BlockedAwaitingA5`. The receipt can still be `Processing`. | “We verified your 65 EUR payment. Your two items are still reserved.” |
+| After the worker acknowledges this success receipt | The receipt is `Completed` and has a `CompletedAt` time. The same handoff is still blocked. | “Your payment is recorded. We have no dispatch confirmation.” |
+
+The middle row explains an apparent contradiction. The worker saves the financial result in one transaction and acknowledges the receipt in another. If it stops between them, the next worker checks the saved payment facts and handoff before acknowledging the receipt. It can finish the job without recording another 65 EUR.
+
+### 8.2 Which clues are easy to misread in the code?
+
+| What you see | How to read it |
+|---|---|
+| `RequestOptions.IdempotencyKey` in the Stripe call | For the stored value and its name at each step, see [section 5.6](#section-5-6) and [section 6.1](#section-6-1). |
+| `LeaseToken` and `LeaseUntil` on an attempt | For the claim that survives commit and the two checks before a worker can publish, see [section 6.2](#section-6-2). |
+| A null `PaymentIntentId` | LiliShop has no saved Stripe ID yet. Stripe might already have created the payment object and its reply might have been lost. The saved create key lets LiliShop retry the same operation within its 23-hour window. |
+| A client secret or a successful browser callback | For what the browser may do and how it learns the payment status, see [section 5.8](#section-5-8). |
+| A `Completed` inbox row | Read the event type. A worker can finish processing a matching card decline too. That receipt can be `Completed` while the order remains `Pending`. |
+| `PaymentVerified` on the session | For the handoff and the work still owed to this customer, see [section 6.6](#section-6-6) and [section 7](#section-7). |
+| The old checkout URLs still appear in a controller | Authenticated calls to `POST /api/orders` and `POST /api/payments/{basketId}` return HTTP 409 with `legacy_checkout_retired`, even during a pause. The old completion methods also reject attempts to mark an order paid using only a provider ID. |
+
+> **Ambiguity in source:** The article calls `FirstCreateAt` the first create-call boundary. The code writes it in the claim transaction **before** calling Stripe. If the process stops immediately after commit, the timestamp exists even though no request reached Stripe. Use it to find the start of the retry window. [Read the preparation code](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutService.cs)
+
+<a id="appendix-a-glossary"></a>
+
+## 9. Glossary
+
+Suppose you are tracing order `123` in the debugger. You see `RequestKey`, `ProviderKey`, `PaymentIntentId` and `EventId`. All four belong to the same 65 EUR purchase. Which one should you look up? That depends on whether you are tracing the customer’s click, LiliShop’s request to Stripe, the payment itself or a message about it.
+
+### 9.1 Which ID follows which operation?
+
+| Term | What it means in this checkout |
+|---|---|
+| **Request key** · `RequestKey` | Angular saves this key before sending the first request. If the reply is lost, it sends the same key again. LiliShop uses the owner and key to find the original checkout, then checks that the purchase input still matches. |
+| **Checkout session and payment attempt** | The session tracks the customer’s purchase. Its attempt records the money LiliShop expects, the Stripe account and the payment evidence. Each has its own GUID, a globally unique identifier. The order has its own ID too. |
+| **Idempotency** | Repeating one identified operation has the same business effect as doing it once. Retrying the start should reuse the checkout. Retrying the Stripe create should recover the same payment object. Reprocessing success should record the money only once. Each operation has its own protection. |
+| **Provider key** · `ProviderKey` | Identifies one Stripe create operation. For the saved value and its derivation, see [section 5.6](#section-5-6). |
+| **PaymentIntent** · `PaymentIntentId` | Stripe’s object for a payment. Its status can change while its ID stays the same. In our example, `pi_example65` identifies the payment for order `123`. |
+| **Event and webhook** · `EventId` | An event is a message about something Stripe observed. A webhook is how Stripe delivers that message to LiliShop over HTTP. One payment can produce several events. Stripe can also deliver the same event again or deliver events out of order. |
+
+### 9.2 What did the customer agree to pay?
+
+| Term | What it means in this checkout |
+|---|---|
+| **Purchase snapshot** | The server’s saved copy of the agreed purchase, including the items, quantities, prices, address, shipping and currency. Two units at 30 EUR plus 5 EUR shipping still total 65 EUR if the catalog price changes tomorrow. |
+| **Fingerprint and hash** | Angular keeps the sorted purchase input as readable JSON so it can recognize a retry. The backend computes SHA-256 hashes of exact serialized text. `RequestHash` checks the normalized request. `PurchaseHash` checks the quote the server actually priced. |
+| **Minor units** | The integer units used to send money to Stripe. For euros, one unit is one cent, so LiliShop sends `6500` with currency `eur`. |
+| **Capture** | Stripe collects the money. For order `123`, verification checks both the amount requested and the amount received. Each must equal 6500 cents. |
+| **Metadata** | Named values attached to the Stripe object. LiliShop sends `checkout_id`, `attempt_id`, `flow_version` and `purchase_hash` so it can match Stripe’s report to the saved purchase. |
+| **Client secret and SCA** | For the client secret released to the browser, see [section 5.8](#section-5-8). During confirmation, the customer’s bank may require **strong customer authentication** (SCA), such as approving a challenge. Article 0068’s local tests did not exercise a real bank challenge. |
+| **Binding and invariant** | Binding means checking that the attempt, order, buyer, saved lines and active stock holds belong together. An invariant is a rule that must stay true. For example, receiving 6500 cents in the wrong currency cannot settle this 65 EUR order. |
+
+### 9.3 Who may write the next result?
+
+| Term | What it means in this checkout |
+|---|---|
+| **SQL lock** | SQL Server makes competing checkout transactions wait while one transaction holds the shared control row. For the transaction boundary and the separate lease, see [section 6.2](#section-6-2). |
+| **Lease, claim and reclaim** | To claim work, a worker saves a token and a deadline. That temporary ownership is its lease. If the worker stops, another worker can reclaim the work after the deadline. The preparation attempt and the inbox receipt each have their own lease. |
+| **Fencing token** | The token a worker must still own when it writes a result. LiliShop checks the saved token and its expiry before saving the Stripe ID, then again before reserving stock and creating the order. A late reply from Stripe gives an expired worker no permission to write. |
+| **Atomic commit and rollback** | An atomic commit saves all the changes in one SQL transaction together. A rollback undoes its unfinished changes. For order `123`, the holds and the pending order commit together. SQL cannot roll back a payment object already created at Stripe. |
+| **Conditional update** | SQL changes a row only if its condition still holds at the instant of the write. To reserve two units, the update requires at least two available. The service checks that exactly one inventory row changed. |
+| **Reservation and ledger** | A reservation sets two units aside for this purchase. The inventory ledger records the movement as `Reserve`. The on-hand quantity stays the same until a later stock deduction. |
+| **Foreign key, correlation and filtered unique index** | A foreign key makes SQL check that a referenced row exists. A correlation value such as `VerifiedEventId` helps you find related evidence. A filtered unique index enforces uniqueness only on rows that meet its condition, so older rows can keep a null attempt link. |
+
+### 9.4 What survives after the browser closes?
+
+| Term | What it means in this checkout |
+|---|---|
+| **Signature and durable inbox** | LiliShop checks Stripe’s signature against the original request body using the endpoint secret. `PaymentInbox` retains the accepted message across restarts. For HTTP acceptance, see [section 6.3](#section-6-3). |
+| **Polling and background worker** | Polling means checking periodically. Hangfire schedules a worker that checks SQL for receipts, claims one and processes it even if the customer has closed the page. |
+| **Acknowledgement** | The worker records `Completed`, `Ignored` or `Review` on the inbox row. For the earlier HTTP acknowledgement, see [section 8.1](#section-8-1). |
+| **Reconciliation and review** | Reconciliation means comparing Stripe’s evidence with the local purchase to resolve a discrepancy. If 65 EUR arrives after the holds expire, the case needs a decision. `Review` is an inbox state. `ReviewRequired` is a checkout session state. |
+| **Handoff, consumer and fulfillment** | A handoff is a saved instruction. A consumer is the code that would carry it out. Fulfillment includes stock deduction, invoicing, email and dispatch. For the blocked handoff in this version, see [section 6.6](#section-6-6). |
+
+### 9.5 Terms you will see in the .NET and Angular code
+
+| Term | What it means in this checkout |
+|---|---|
+| **API and DTO** | The API exposes operations such as starting a checkout or reading its status. A data transfer object (DTO) carries the values for one of those calls. `CheckoutStart` carries the customer’s request. `CheckoutView` carries the result the browser may display. |
+| **Authentication and authorization** | Authentication answers “Who is calling?” Authorization answers “May this caller act on this checkout?” A signed-in customer can still lack permission to read someone else’s order. |
+| **Signal and Observable** | An Angular signal holds a value the page tracks. An RxJS Observable delivers values or errors over time. An HTTP Observable normally completes after the response. Angular uses these to update the screen while the server decides the payment state. |
+| **Tracked entity and CLR initializer** | Entity Framework can track changes to a loaded .NET object. A CLR initializer gives an object a starting value when .NET creates it. A SQL default is a separate rule applied by the database. |
+| **Test double and fixture** | A test double stands in for a dependency such as Stripe. A fixture sets up the conditions for the test, such as a disposable SQL database and a controllable clock. That clock lets a test expire a lease without waiting two real minutes. |
+
+## 10. Field lifecycle
+
+The full per-field reference, including the first write, later changes, and clearing rule for every column in the six new tables and the three added columns, is in [Appendix B](#field-lifecycle).
+
+# Reference · Using the API and following the browser
+
+<a id="api-reference"></a>
+
+## API routes and outcomes
+
+`BaseApiController` supplies `api/[controller]`. ASP.NET matches route casing without case sensitivity. Examples below use lowercase paths. HTTP objects use camelCase. The service returns state strings, including the response-only `Verifying`.
 
 | Verb and path | Authentication and authority | Body/result and service method | Important outcomes |
 | --- | --- | --- | --- |
@@ -585,17 +1034,17 @@ The base route comes from `BaseApiController`'s `api/[controller]`. The followin
 | `POST /api/orders` | Existing controller authentication. | Old `OrderDto` accepted only far enough to reject the route. | 409 `legacy_checkout_retired`; no creation call. Existing order/delivery/invoice GET routes remain. |
 | `POST /api/payments/{basketId}` | Authenticated. | Old route retired; no secret returned. | 409 `legacy_checkout_retired`; no legacy provider-preparation call. |
 
-Framework authentication, malformed JSON, route constraints and model validation can reject a request before these service methods run. The checkout controller's own `Run` wrapper returns `{ "code": "..." }` for `CheckoutProblem`, and `{ "code": "checkout_temporarily_unavailable" }` with 503 for other non-aborted exceptions. Webhook failures use ASP.NET Problem Details instead. Clients must not assume the two error shapes are identical.
+Authentication, role checks, malformed JSON, route constraints and model validation can reject a request before the named service method runs. For a deliberate `CheckoutProblem`, the checkout controller's `Run` wrapper sends the problem's status and a body shaped like `{ "code": "..." }`. For another exception, unless the request was aborted, it sends 503 with `{ "code": "checkout_temporarily_unavailable" }`. The webhook endpoint uses ASP.NET Problem Details. A client reading webhook errors needs to understand that second shape.
 
 ### Request and response fields
 
-`CheckoutStart` has `requestKey`, nullable `basketId`, `deliveryMethodId`, `shipToAddress` and `lines`. The address has `firstName`, `lastName`, `street`, `city`, `state`, `zipCode`. Each line has `productId`, nullable/omittable `productVariantId`, and `quantity`. There is no trusted client price, total, currency, provider ID or paid flag in this contract.
+**Start.** `CheckoutStart` contains `requestKey`, nullable `basketId`, `deliveryMethodId`, `shipToAddress` and `lines`. The address supplies `firstName`, `lastName`, `street`, `city`, `state` and `zipCode`. Each line supplies `productId`, optional/nullable `productVariantId` and `quantity`. The contract accepts no client price, total, currency, provider ID or paid flag.
 
-`CheckoutView` has `id`, `attemptId`, `state`, nullable `orderId`, `expiresAt`, `subtotal`, `shipping`, `total`, `currency`, nullable `reviewReason`. It exposes saved money and lifecycle, not card details or provider identity. `ConfirmationView` has `checkout` containing that complete view and nullable `clientSecret`.
+**Status and confirmation.** `CheckoutView` contains `id`, `attemptId`, `state`, nullable `orderId`, `expiresAt`, `subtotal`, `shipping`, `total`, `currency` and nullable `reviewReason`. It reveals the saved money and progress without exposing the provider ID or card data. `ConfirmationView` wraps that whole view as `checkout` plus a nullable `clientSecret`.
 
-`ControlUpdate` has expected `revision`, requested `newFlowEnabled`, `startsPaused` and `reason`. `CheckoutControl` returns `id`, both flags, new `revision`, `changedBy`, `changedAt`. Audits contain `id`, `revision`, both flags, `actor`, `reason`, `changedAt`. No administrative endpoint changes expected purchase money or force-verifies a payment.
+**Control.** `ControlUpdate` takes the `revision` the admin read, desired `newFlowEnabled` and `startsPaused`, and a `reason`. `CheckoutControl` returns `id`, both flags, the new `revision`, `changedBy` and `changedAt`. An audit row has `id`, `revision`, both flags, `actor`, `reason` and `changedAt`. No admin endpoint can change the purchase price or force an order to paid.
 
-The audit object's exact fields are:
+**Audit response.** Counts and samples come from local SQL. Read a timestamp together with its count. No oldest pending receipt or oldest blocked handoff exists if the corresponding set is empty.
 
 | Fields | Meaning and shape |
 | --- | --- |
@@ -612,9 +1061,9 @@ The audit object's exact fields are:
 | `recentReviews` | Up to 50 sessions with nonnull reason, newest creation first: `id`, `state`, `reviewReason`, `orderId`. Includes uncertainty and post-verification reasons. |
 | `controls` | Last 50 `CheckoutControlAudit` rows, newest ID first. |
 
-### Small, fictional examples
+### Four example payloads
 
-This start asks the server to price two units, not to accept a browser total:
+The customer submits two units. The request lets the server look up the price.
 
 ```json
 {
@@ -635,7 +1084,7 @@ This start asks the server to price two units, not to accept a browser total:
 }
 ```
 
-If those synthetic catalog rows cost 30 EUR per unit and shipping costs 5, a ready result has this shape:
+With two units at 30 EUR and shipping at 5 EUR, a ready response looks like this:
 
 ```json
 {
@@ -652,9 +1101,9 @@ If those synthetic catalog rows cost 30 EUR per unit and shipping costs 5, a rea
 }
 ```
 
-The IDs, address and time are fictional. An uncertain provider call could instead return `state="Preparing"`, `orderId=null` and `reviewReason="provider_outcome_uncertain"`, with the same saved money. An HTTP 200 is not a “charge now” instruction: the client branches on state.
+The address, time and IDs are fictional. If the provider reply was lost, a 200 response could instead contain `state="Preparing"`, `orderId=null` and `reviewReason="provider_outcome_uncertain"`, while still showing the same 65 EUR. The client must read the state before deciding what to do.
 
-Confirmation after provider retrieval may say to wait without returning a secret:
+Confirmation can tell the browser to wait:
 
 ```json
 {
@@ -674,9 +1123,9 @@ Confirmation after provider retrieval may say to wait without returning a secret
 }
 ```
 
-When confirmation is authorized, `clientSecret` is a transient sensitive string. It is intentionally not printed in an example here. A status GET after signed verification returns `state="PaymentVerified"`; Stripe's browser callback alone does not produce it.
+On the authorized confirmable branch, the client secret would be a sensitive string. There is no need to print one. A later owner status GET can return `PaymentVerified` after the signed receipt has been checked.
 
-The following control request is a pause, not activation. Its revision must first be read from SQL through the API:
+Finally, an admin who has read revision 7 can request a pause:
 
 ```json
 {
@@ -687,7 +1136,7 @@ The following control request is a pause, not activation. Its revision must firs
 }
 ```
 
-### Error-code reference
+### Error codes and review reasons
 
 | Status and codes | Origin and expected response |
 | --- | --- |
@@ -707,23 +1156,25 @@ The following control request is a pause, not activation. Its revision must firs
 | 503 `webhook_context_not_configured`, `webhook_not_persisted` | Webhook cannot durably accept; no false 200. |
 | 409 `legacy_checkout_retired` | Old start routes intentionally reject. |
 
-`reservation_failed` is a thrown internal 409 `CheckoutProblem` used to roll back readiness; the service catches it and normally returns a review view. Other reason strings such as `provider_prepare_mismatch` are durable review classifications, not separate HTTP status contracts.
+A thrown internal status need not reach the caller in that form. For example, `reservation_failed` throws a 409 `CheckoutProblem` to unwind readiness, then the service catches it and normally returns a review view. `provider_prepare_mismatch` is another durable reason. Read HTTP status, returned checkout state and review reason in their respective contexts.
 
-## Angular follows the saved checkout
+<a id="angular-follows-the-saved-checkout"></a>
 
-The parent `CheckoutComponent` owns a signal-based form model for address, selected delivery and name on card. The payment child reads `checkoutForm().address().value()`, `checkoutForm().delivery.deliveryMethod().value()` and `checkoutForm().payment.nameOnCard().value()`. These are reactive form field APIs, not extra HTTP requests.
+## What the customer sees in Angular
 
-A **signal** is a value Angular can track: reading `loading()` in a template establishes a dependency, and `loading.set(true)` updates the displayed state. An **Observable** represents a stream; HTTP observables deliver a result or an error and finish. `lastValueFrom` lets the submit handler await those HTTP completions in order.
+The parent `CheckoutComponent` owns a signal-based form for the address, delivery option and name on the card. The payment child reads `checkoutForm().address().value()`, `checkoutForm().delivery.deliveryMethod().value()` and `checkoutForm().payment.nameOnCard().value()`. Reading a signal registers a dependency for the UI. Setting `loading.set(true)` can therefore update the button. These are form reads. HTTP work begins in separate service calls. An HTTP Observable produces a result or error and finishes. `lastValueFrom` lets the submit handler await those calls in order.
 
-### Review only advances to the payment step
+<a id="review-only-advances-to-the-payment-step"></a>
 
-`CheckoutReviewComponent` retains its old method name `createPaymentIntent()`, because the template still calls it. The method refreshes the account, takes one current-user value and advances the stepper for an email-confirmed user. Otherwise it opens the existing translated confirmation-email dialog. It no longer calls `BasketService.createPaymentIntent`.
+### The review page advances the stepper
 
-Its basket subscription now uses `takeUntil(destroy$)`; destruction emits/completes that subject. Review still displays the basket with current shop currency. The authoritative saved quote first arrives from the later durable start, so the payment template also displays the saved total/currency.
+The template still calls a method named `CheckoutReviewComponent.createPaymentIntent()`. The name predates this flow. The method refreshes the account and reads one current-user value. With confirmed email it advances the stepper. Otherwise it opens the translated confirmation-email dialog. It makes no `BasketService.createPaymentIntent` call.
 
-### Browser identity survives an uncertain response
+The review page subscribes to basket changes with `takeUntil(destroy$)`. Destruction emits and completes that subject. Review shows the basket in the current shop currency. The later payment view also shows the server's saved total and currency, because that is the agreement to be paid.
 
-Angular `CheckoutService` injects `HttpClient`, `AccountService`, `BasketService` and `Router`. `storageKey()` waits for one authenticated user value, requires email and token, and returns `lilishop.checkout.v1:<user.id>` or a lowercase-email suffix when ID is absent. It checks that a token exists; the server remains responsible for validating it and determining actual ownership.
+### The browser keeps enough input to recover a missing reply
+
+Angular `CheckoutService` uses `HttpClient`, `AccountService`, `BasketService` and `Router`. Its `storageKey()` waits for one authenticated user value, requires an email and token, and constructs `lilishop.checkout.v1:<user.id>`. When the ID is absent, it uses the lowercase email suffix. The server still validates the token and checks ownership.
 
 ```typescript
   prepareCheckout(input: CheckoutInput): Observable<CheckoutView> {
@@ -742,11 +1193,9 @@ Angular `CheckoutService` injects `HttpClient`, `AccountService`, `BasketService
   }
 ```
 
-Source: [frontend `src/app/core/services/checkout.service.ts`, line 56](https://github.com/jahanalem/LiliShop-frontend-angular/blob/2f1d07ccda915567a59f0657f9d15741d2cb18e4/src/app/core/services/checkout.service.ts#L56).
+[frontend `src/app/core/services/checkout.service.ts`, line 56](https://github.com/jahanalem/LiliShop-frontend-angular/blob/2f1d07ccda915567a59f0657f9d15741d2cb18e4/src/app/core/services/checkout.service.ts#L56).
 
-This frontend normalization sorts lines by product and optional variant ID. It does not aggregate duplicate lines or trim address fields like the backend. Its `fingerprint` is the JSON string of that sorted `CheckoutInput`, not SHA-256. A semantically equivalent address with different whitespace can therefore conflict in browser storage before reaching server normalization. This is a conservative reuse check, not an exact copy of `CheckoutProtocol.Normalize`.
-
-Before the first HTTP request, local storage receives one object with exactly:
+Angular copies and sorts the lines by product and optional variant ID. It uses `JSON.stringify` on this input as its fingerprint. There is no SHA-256 step in the browser. The browser does not trim addresses or combine duplicates the way the backend does. Even different whitespace can cause a local conflict for inputs the backend would normalize alike. Before the first HTTP request, one object goes into browser storage:
 
 | Stored member | Contents and purpose |
 | --- | --- |
@@ -754,54 +1203,57 @@ Before the first HTTP request, local storage receives one object with exactly:
 | `fingerprint` | JSON string containing `basketId`, `deliveryMethodId`, full `shipToAddress` including names/street/city/state/zip, and sorted product/variant/quantity lines. It preserves the original purchase input for explicit recovery. |
 | `checkoutId` | Initially null; replaced with returned `view.id` after a successful response. |
 
-This storage does contain personal address data. It excludes card fields, name-on-card form data, access tokens and client secrets from this checkout identity object. Owner-scoped naming is not encryption or a security boundary against same-origin scripts/browser access. There is no checkout-storage TTL or logout cleanup in this service. Unresolved/expired identity can remain until explicit resolution/cancellation or successful verified cleanup. Clearing storage manually removes recovery information; it does not cancel the saved server purchase.
+The fingerprint contains the full shipping address as readable text. This checkout identity object excludes card fields, name-on-card, the access token and the client secret. Adding the user's identity to a storage key keeps entries apart. It provides no encryption or protection against same-origin scripts or other access to the browser. This service implements neither a time-to-live nor a logout cleanup. An unresolved or expired entry can remain until resolution, successful cancellation or verified cleanup. Clearing it manually loses the recovery information and leaves the server purchase intact.
 
-If the fingerprint changes, `prepareCheckout` throws local `checkout_input_changed` before an HTTP request. If the saved checkout ID is known, it POSTs `/{id}/resume`; otherwise it POSTs the original start with the same key. A lost response therefore does not generate a fresh purchase identity.
+| Browser situation | What the service does |
+|---|---|
+| Saved fingerprint differs | Throw `checkout_input_changed` before any HTTP request. |
+| Same fingerprint and known checkout ID | POST to `/{id}/resume`. |
+| Same fingerprint but no checkout ID yet | Start with the original input and request key. Save the returned `view.id`. |
+| Reload or `retainedStatus()` | GET a known ID. With unknown ID or no record, return null. Do not silently start a payment. |
+| Explicit `resumeSavedCheckout()` | Resume by ID or replay the saved input/key to establish the server identity. |
+| Explicit `cancelSavedCheckout()` with unknown ID | Keep the local identity and report `checkout_outcome_uncertain`. Explicitly resume first. On a known ID, remove the entry only when the server returns `Cancelled`. |
 
-`retainedStatus()` only GETs a known saved ID. With an unknown ID it returns null and does not silently restart/charge. Explicit `resumeSavedCheckout()` replays the saved input/key when necessary, or resumes the saved ID and stores the returned ID. `cancelSavedCheckout()` refuses to discard an identity whose response was lost (`checkout_outcome_uncertain`); explicit resume must first establish its server identity. When cancellation returns `Cancelled`, it removes the storage entry.
+The storage reader parses JSON and checks that `requestKey` and `fingerprint` are strings. It is not a full schema validator. Separate browser tabs have no atomic cross-tab key lock. Two new keys can legitimately start two purchases for the same person. The same-key guarantee applies only when the calls actually share a key.
 
-The read helper parses JSON and checks string `requestKey`/`fingerprint`; it is not a complete schema validator or an atomic multi-tab store. The server's same-key idempotency guarantee applies to requests sharing that key. Separate browser tabs or new keys can still represent separate purchases; this code does not implement a global “only one purchase per customer” rule or a cross-tab key lock.
+### Submitting, waiting and resuming
 
-### Submit is sequential and browser success is provisional
+`submitOrder()` exits immediately if already loading or destroyed. It sets loading before reading the basket, resets it and exits for a missing basket, and requires a selected delivery option. It sends the saved input fields described above. Then:
 
-`submitOrder()` returns immediately if `loading()` is true or the component is destroyed, then sets loading before reading the basket. Missing basket resets loading and exits. It requires a selected delivery method and sends only product IDs, optional variant IDs, quantities, address, delivery and basket correlation.
+1. Await `prepareCheckout(input)`. Accept the returned view. If it says `Preparing`, start polling and stop this submission. Any other state besides `Ready` also stops it.
+2. Await `confirmation(prepared.id)`. Accept that view. With no secret, poll and stop before contacting Stripe.
+3. Call `stripe.confirmCardPayment(secret,{payment_method:{card:cardNumber,billing_details:{name:...}}})`. Stripe Elements supplies the card data.
+4. Send any provider error to `NotificationService`, then query server status. Stripe's browser callback alone cannot clear the basket or navigate to verified success.
 
-The awaited sequence is:
+The handler checks `destroyed` between awaits and resets loading in `finally`. Destroying the component cannot cancel a request already sent to Stripe. Pause and release errors produce a temporary unavailability message. A changed input asks the user to resume or cancel. Other failures preserve the uncertain outcome and local identity.
 
-1. `prepareCheckout(input)`. Accept its returned view. If it is still `Preparing`, start status polling and stop this submit action; any other nonready state also stops it.
-2. `confirmation(prepared.id)`. Accept that view. If no secret is returned, poll and stop without calling Stripe.
-3. `stripe.confirmCardPayment(secret,{payment_method:{card:cardNumber,billing_details:{name:...}}})`. Stripe Elements supplies card data; the checkout identity object does not collect it.
-4. Report any provider error through `NotificationService`, then query server status. A successful provider callback does not navigate or clear the basket by itself.
+`pollStatus` replaces its previous subscription with `timer(0,2000).pipe(take(15),exhaustMap(...status...))`. The first tick is immediate, then one every two seconds, up to 15 emissions. `exhaustMap` skips overlapping requests while one is in flight. Fifteen emissions are neither fifteen guaranteed replies nor an unlimited recovery loop. `acceptStatus` updates the signals and stops polling on verified, review, expired or cancelled states. Only `PaymentVerified` requests navigation to success.
 
-The handler checks `destroyed` between awaited operations and always resets loading in `finally`. It does not cancel a payment already sent to Stripe when the component is destroyed. Pause/release errors show temporary-unavailability text; changed input shows a resume/cancel message; other errors preserve uncertainty and the identity. A failed HTTP response cannot prove the provider did nothing.
+Manual resume shows the returned state. Manual cancellation shows the result and clears the component checkout signal only after successful cancellation. Neither action automatically calls Stripe. On initialization the component loads retained status and polls only `Preparing` or `Ready`. Reloading never automatically calls `confirmCardPayment`.
 
-`pollStatus` unsubscribes the previous subscription and uses `timer(0,2000).pipe(take(15),exhaustMap(...status...))`. It attempts bounded two-second polling; `exhaustMap` avoids overlapping HTTP calls and can skip ticks while a previous request is active. It is at most 15 timer emissions, not indefinite recovery or a guaranteed completion time. `acceptStatus` updates the checkout/message signals, stops polling on verified/review/expired/cancelled states and requests navigation only for `PaymentVerified`.
+<a id="template-and-stripe-elements-behavior"></a>
 
-Manual resume calls the server and displays the result; it does not automatically call Stripe confirmation or start a new payment. Manual cancellation displays the returned status and clears the component's checkout signal only when cancellation succeeded. On initialization, the component reads retained status and polls only `Preparing`/`Ready`; it never automatically invokes `confirmCardPayment` after reload.
+### The button, the card fields and the status text
 
-### Template and Stripe Elements behavior
+The template binds `[disabled]="isActivatedSubmitButton()"` and `(click)="submitOrder()"`. Despite the method name, true means **disabled**. The conditions include loading, terminal or review state, invalid payment form, or incomplete card number, expiry or CVC. The handler's loading guard also covers repeated programmatic calls.
 
-The payment template uses `[disabled]="isActivatedSubmitButton()"` and `(click)="submitOrder()"`. Despite its name, that method returns the **disabled** condition: loading, terminal/review checkout state, invalid payment form, or an incomplete number/expiry/CVC element. The handler's loading check still protects programmatic/repeated clicks.
+`ngAfterViewInit` gets the existing `window.Stripe` instance through `getStripeInstance`, creates number/expiry/CVC Elements, mounts them at three required `viewChild` targets and attaches `cardHandler`. `onChange` updates the validity signals and card error text. A theme effect computes Element colors. Destruction unsubscribes polling and destroys the Elements. These UI actions have no authority to verify money.
 
-`ngAfterViewInit` obtains the existing `window.Stripe` instance through `getStripeInstance`, creates number/expiry/CVC Elements, mounts them at the three required `viewChild` targets and registers `cardHandler`. `onChange` updates validity signals and card error text. The existing theme effect rebuilds resolved Element colors; destruction unsubscribes polling and destroys those Elements. These UI methods do not establish payment verification.
+The template renders `statusMessage()` in a polite live region for assistive technology. Its `@if` blocks show resume/cancel actions and the saved total and currency. Existing labels use `TranslatePipe`. Some new operational messages and action strings are English literals at this version.
 
-`statusMessage()` is rendered in a polite live region. Conditional `@if` blocks show resume/cancel actions and saved total/currency. Existing labels use `TranslatePipe`, but the newly added operational status/action strings are English literals in the current source; they are not all localized despite the broader translation infrastructure.
+<a id="status-component-and-reload-safe-routing"></a>
 
-<a id="status-component-and-a-routing-limitation"></a>
+### Opening the status URL after a reload
 
-### Status component and reload-safe routing
+`CheckoutSuccessComponent.refresh()` reads the `checkout` query parameter and calls `status(id)`. The page shows “Payment received” only for `PaymentVerified`. Other states show review, unavailable or unverified messages. The user can choose “Check again” or follow the returned order ID or order history. A missing query identity does not authorize a success display. Refresh and destruction unsubscribe the previous subscription.
 
-`CheckoutSuccessComponent.refresh()` reads the `checkout` query parameter and calls server `status(id)`. Its `checkout`/`message` signals distinguish verified, review, unavailable and unverified states. The template displays “Payment received” only for `PaymentVerified`, offers manual “Check again,” and links to the returned order ID or order history. Missing query identity does not trust router state. A new refresh/destruction unsubscribes the prior subscription.
+The baseline success route expected `navigation.extras.state.order`, but the payment component navigated with `{queryParams:{checkout:view.id}}`. That difference could send the customer home before the status component loaded, including on direct reload. The local correction removes the obsolete `successMatchGuard` child binding and import. The helper file remains. The `USER_LAYOUT_ROUTES` parent still applies `authGuard`. `GET /api/checkout/{id}` still checks ownership. A rejected status request displays unavailable status. Opening the URL causes no provider creation or confirmation.
 
-The status route now accepts the checkout query identity without requiring `navigation.extras.state.order`. The production parent route in `USER_LAYOUT_ROUTES` still applies `authGuard`, and `GET /api/checkout/{id}` still enforces server ownership. Removing a temporary navigation-state requirement does not grant payment authority: the component displays received money only after the status API returns `PaymentVerified`. An unauthorized/missing checkout response displays unavailable status instead.
+<a id="routing-correction-source-note"></a>
 
-The earlier baseline attached `successMatchGuard` to the success child route. That helper required a router-state order, while the payment component sent only `{queryParams:{checkout:view.id}}`; normal navigation and direct reload could therefore return home before loading the component. The correction removes only the obsolete guard import and child-route binding from `checkout.routes.ts`. The old helper file remains unchanged but is no longer registered on this route. No provider call, new payment attempt or backend financial rule is added by opening the status URL.
+#### The exact local routing correction
 
-The original component tests instantiate the status component directly, and payment tests mock `Router.navigate`; neither could prove this connection worked. New Router integration tests load the actual production parent route, retain its authentication guard and lazy-load the actual checkout routes. They use a real Angular Router, the real status component and `CheckoutService`, with `HttpTestingController` supplying controlled API responses. Unrelated page chrome is omitted. Their reload case recreates the injector/router while retaining URL and browser storage; it models reload locally rather than executing a browser F5 or real provider delivery.
-
-#### Routing correction source note
-
-The corrected working-tree route is shown in full because its new commit permalink does not yet exist:
+The source did not have a new commit permalink for the corrected route. This is the complete corrected file as inspected:
 
 ```typescript
 import { Routes } from '@angular/router';
@@ -814,28 +1266,30 @@ export const CHECKOUT_ROUTES: Routes = [
 ];
 ```
 
-Source: frontend `src/app/features/user-area/checkout/checkout.routes.ts`, current local correction on top of the frontend baseline. The still-authenticated parent registration is unchanged at that baseline. Do not read the baseline's old route permalink as evidence that this correction has been published.
+The production parent route remained at the frontend baseline. The baseline's old child route is not evidence that the later local edit had been published. The two file fingerprints at inspection time were:
 
 | Current local file | State and SHA-256 of inspected bytes |
 | --- | --- |
 | `src/app/features/user-area/checkout/checkout.routes.ts` | Modified; `cf46adf05c473a733c09c756a4b224b1941fb872d46cc648592f89225774bbd6` |
 | `src/app/features/user-area/checkout/checkout.routes.spec.ts` | Added; `185555abc00ed0df983f191183c4fa1df43b867562dfd800ef71e4c3c818e39f` |
 
-The new test file contains the production-route harness and eight cases listed in the [routing evidence](#router-integration-evidence-for-the-status-route). Unchanged frontend references retain their verified baseline commit links. This source note makes the local correction reviewable without inventing a new commit hash.
+The original component tests created the success page directly, and the payment tests mocked `Router.navigate`. Neither executed the route that connects those components. The later tests used the production parent and lazy child routes, a real Angular Router, the real status component and checkout service, and `HttpTestingController` for controlled API responses. The harness omitted unrelated page chrome. Its reload recreates the injector and router with the same URL/storage. See the [eight Router cases](#router-integration-evidence-for-the-status-route) for exactly what was exercised.
 
-### Basket cleanup happens only after server verification
+### When the basket is cleared
 
-`CheckoutService.status()` calls `finishVerified(view.id)` only when the HTTP view says `PaymentVerified`. This cleanup is asynchronous and its failure is caught without changing the verified status response. The helper checks that the owner storage entry belongs to this checkout, parses its retained input and compares current basket ID plus sorted product/variant/quantity lines with that input.
+A successful `status()` response with `PaymentVerified` starts `finishVerified(view.id)` asynchronously. A cleanup failure does not alter financial status. The helper first checks the owner-scoped entry still belongs to that checkout. It parses the retained input and compares the current basket ID and sorted product, variant and quantity lines.
 
-If they still match, it awaits `BasketService.deleteBasket`. That existing method sends DELETE, clears local basket/totals and removes `basket_id` on success. If the basket changed or was replaced, it preserves that basket. In either successful-cleanup or changed-basket case, it removes the retained checkout identity if the same ID is still current. If deletion throws, it exits before removal, retaining identity so a later status check can retry cleanup. There is no new dedicated cleanup-failure message or infinite cleanup worker.
+For a matching basket it awaits `BasketService.deleteBasket`. That sends DELETE, clears local basket/totals and removes `basket_id` on success. A changed or replacement basket is preserved. After a successful delete or a decision to preserve a changed basket, the helper removes the retained checkout identity only if it still names the same checkout. If deletion throws, it leaves the identity so another verified status read can retry. There is no dedicated infinite cleanup job or new cleanup-failure message.
 
-The comparison occurs before an asynchronous DELETE. Another tab can change a basket between the comparison and deletion, and the existing basket API has no new optimistic version check here. The code provides matching-at-check cleanup, not a proven atomic cross-tab compare-and-delete. It also does not erase the durable SQL purchase; financial history remains available independently of the browser basket.
+The comparison happens **before** asynchronous DELETE. Another tab could edit the basket between those two operations. The basket endpoint has no new optimistic version check, so the protection holds at comparison time only. Basket cleanup leaves the durable purchase and payment evidence in SQL.
 
-## Failure scenarios and test evidence
+# Reference · What was tested and how to operate the documented version
 
-Tests prove particular assertions under particular conditions. They do not turn compilation, local signatures or a provider test double into real Stripe integration. The source index links exact test files at the documented commits.
+<a id="failure-scenarios-and-test-evidence"></a>
 
-The following matrix connects protocol guarantees with current source and actual test names. `CheckoutSqlA4Tests` means the [SQL/HTTP fixture][t-sql]; names retain their exact identifiers even though no roadmap knowledge is needed.
+## Evidence for individual failure scenarios
+
+Read the right-hand column together with the middle one. A predicate in production code, a test of that predicate against SQL Server, and a payment exercised at Stripe are three different levels of evidence. `CheckoutSqlA4Tests` refers to the [SQL/HTTP fixture][t-sql]. All test names below are the original identifiers so you can find their assertions.
 
 | Scenario and guarantee | Enforcing source | Real evidence and its limit |
 | --- | --- | --- |
@@ -867,9 +1321,9 @@ The following matrix connects protocol guarantees with current source and actual
 | Reload restores status without charging; server alone grants success | Retained status, `acceptStatus`, success component | `restores status on reload without automatically charging`, `navigates only when server status is PaymentVerified`; success tests `does not claim payment from a success route` and `handles a missing identity without trusting navigation state`. These component cases are now complemented by the real production-route integration cases below; their eight cases include direct navigation, modeled reload, server-only status and retained parent authentication. |
 | Verified cleanup preserves changed baskets or failed-delete identity | `status`/`finishVerified` | Browser tests `clears only the paid basket after server verification`, `preserves a basket edited after checkout preparation`, `retains the verified identity if paid-basket cleanup fails`; no cross-tab atomicity proof. |
 
-### Read one concurrency test carefully
+### Two requests arrive for one purchase
 
-`ConcurrentIdenticalStartsUseOneAttemptAndNoSecretBeforeReady` uses the fixture's synthetic two-unit 30 EUR item and 5 EUR delivery. Its central lines are:
+The concurrency fixture uses the same two units at 30 EUR and 5 EUR shipping. In `ConcurrentIdenticalStartsUseOneAttemptAndNoSecretBeforeReady` the two requests have the **same input and key**. Two explicit signals hold the first request at a known point:
 
 ```csharp
         var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -882,15 +1336,13 @@ The following matrix connects protocol guarantees with current source and actual
         await using(var db=Db()) { Assert.Equal(1,await db.CheckoutPaymentAttempts.CountAsync());Assert.Equal(1,await db.InventoryReservations.CountAsync(x=>x.CheckoutAttemptId!=null));Assert.Equal(1,provider.CreateCalls); }
 ```
 
-Source: [backend `Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs`, line 86](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs#L86).
+[backend `Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs`, line 86](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs#L86).
 
-The first two lines create asynchronous signals, not delays. The provider hook reports that the first create has started and waits for explicit release. The next line starts one checkout and waits, with a test timeout, until it reaches that controlled boundary. A second start with the same input must return `Preparing`. A separate database context tries confirmation and must receive `checkout_not_ready`.
+`entered` tells the test the first call reached the provider double. `release` holds it there. The second start must return `Preparing`. A separate SQL context must get `checkout_not_ready` when it asks for confirmation. Once the test releases the first call, both replies point to the same checkout and the first reaches `Ready`. A final context counts one attempt, one new-flow hold and one provider create. A controlled interleaving tests the race without relying on an arbitrary sleep. It does not measure throughput, unrelated writers or real network faults.
 
-After releasing the provider, the first start reaches `Ready` with the same checkout ID. The final context asserts one attempt, one new-flow reservation and one provider create call. These assertions demonstrate same-key serialization and no early secret. They do not simulate every HTTP load pattern, unrelated legacy writers or a real remote timeout.
+### What if the second line fails after the first succeeds?
 
-### Read the multi-line rollback test
-
-`FailureOnSecondLineRollsBackFirstReservationAndLedger` adds a second stocked variant, then removes its on-hand availability through another SQL context during the provider boundary:
+`FailureOnSecondLineRollsBackFirstReservationAndLedger` deliberately extends the cart with a second stocked variant so there can be a failure *after* the first line. The price and quantities in this test fixture are part of the test code.
 
 ```csharp
         int secondId;
@@ -902,13 +1354,13 @@ After releasing the provider, the first start reaches `Ready` with the same chec
         Assert.False(await verify.InventoryTransactions.AnyAsync(x=>x.ProductVariantId==variant && x.Type==InventoryTransactionType.Reserve));
 ```
 
-Source: [backend `Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs`, line 273](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs#L273).
+[backend `Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs`, line 273](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs#L273).
 
-The initial block creates the second variant and stock. The hook changes its stock after the quote, so the initial availability read cannot make readiness safe. The saved lines are sorted by variant; reservation of the earlier line can happen before the later update fails. The result must be review. A new verification context requires the earlier counter to remain zero, no attempt-bound holds and no reserve ledger entry for that earlier line. This tests a real rollback across conditional SQL writes and tracked inserts. It uses a provider double and does not test physical warehouse stock.
+A different SQL context sets the second variant's on-hand quantity to zero after quoting and while the provider double is in use. The earlier line can reserve first. The later line fails, and the checkout reports `ReviewRequired`. A fresh context checks the earlier reserved counter is zero, there are no attempt-linked holds, and no reserve ledger entry remains for that earlier variant. This exercises rollback of real SQL writes. It makes no claim about physical warehouse stock.
 
-### Read the crash-boundary test
+### Stop after claim. Then stop after financial commit.
 
-`ClaimCrashAndCommitBeforeAcknowledgementAreRecoverable` first starts a ready checkout and commits a signed receipt. It then deliberately leaves work unfinished:
+`ClaimCrashAndCommitBeforeAcknowledgementAreRecoverable` starts a ready checkout, saves a signed receipt and deliberately omits the next call at two different boundaries:
 
 ```csharp
         var view=await Start();await Receive(Raw(await Facts(view.Id)));
@@ -921,15 +1373,15 @@ The initial block creates the second variant and stock. The hook changes its sto
         clock.Advance(TimeSpan.FromMinutes(3));await Process();await using var verify=Db();Assert.Single(await verify.FulfillmentHandoffs.ToListAsync());Assert.Equal("Completed",(await verify.PaymentInbox.SingleAsync()).State);
 ```
 
-Source: [backend `Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs`, line 170](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs#L170).
+[backend `Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs`, line 170](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs#L170).
 
-The abandoned claim saves a token. Advancing the injected clock by three minutes expires the two-minute lease. Another context reclaims and applies the event but does not acknowledge. A fresh context confirms one handoff and state `Processing`; an acknowledgement using the abandoned token must leave that state unchanged. After another clock advance, normal processing reclaims the row, sees the already verified facts/handoff and finishes `Completed` with still one handoff.
+The first worker abandons its claim. The test clock advances three minutes, longer than the two-minute lease. A second worker reclaims and applies the receipt. Before acknowledgement another context finds **one handoff and a `Processing` receipt**. An attempt to acknowledge with the abandoned token leaves the state as it was. After another three minutes normal processing finishes the row as `Completed`, still with one handoff.
 
-The test models process interruption by omitting the next method call at actual committed boundaries. It does not kill an operating-system process mid-packet or prove recovery from disk loss. Signature helper timestamps use wall-clock UTC, while protocol expiry uses the injected clock, so the deliberately advanced business clock is not presented as real elapsed Stripe signature time.
+The test interrupts the sequence at actual commits. It never has to kill an OS process mid-packet. It does not test disk loss. The signature helper uses real UTC timestamps. Only the protocol's injected clock advances, so the test is not a measurement of elapsed Stripe signature time.
 
-### Read the rendered button test
+<a id="read-the-rendered-button-test"></a>
 
-The rendered test `renders a disabled submit while preparation is pending and ignores repeated clicks` exercises the real payment template:
+### Exercise the actual submit button while the server is still preparing
 
 ```typescript
   it('renders a disabled submit while preparation is pending and ignores repeated clicks',async()=>{
@@ -942,15 +1394,17 @@ The rendered test `renders a disabled submit while preparation is pending and ig
   });
 ```
 
-Source: [frontend `src/app/features/user-area/checkout/checkout-payment/checkout-payment.rendered-a4.spec.ts`, line 35](https://github.com/jahanalem/LiliShop-frontend-angular/blob/2f1d07ccda915567a59f0657f9d15741d2cb18e4/src/app/features/user-area/checkout/checkout-payment/checkout-payment.rendered-a4.spec.ts#L35).
+[frontend `src/app/features/user-area/checkout/checkout-payment/checkout-payment.rendered-a4.spec.ts`, line 35](https://github.com/jahanalem/LiliShop-frontend-angular/blob/2f1d07ccda915567a59f0657f9d15741d2cb18e4/src/app/features/user-area/checkout/checkout-payment/checkout-payment.rendered-a4.spec.ts#L35).
 
-A `Subject` keeps preparation unresolved. Two handler calls produce one preparation request and no Stripe confirm; `detectChanges` exposes the disabled rendered button. The subject then emits `ReviewRequired` and completes, allowing `lastValueFrom` to resolve. The template must show review text and still have no confirmation. Cleanup destroys the fixture.
+The `Subject` keeps preparation pending. Two calls to the handler produce one preparation and zero Stripe confirmations. After change detection the rendered button is disabled. The subject then yields `ReviewRequired` and completes. `lastValueFrom` resolves, the template displays review text, Stripe has still received no confirmation, and the fixture is destroyed.
 
-These tests stub `window.Stripe` and the shared text-input component, while keeping the payment template and button expressions. Their mock router does not prove route matching, and their card elements do not contact Stripe. Other rendered cases cover pause, uncertainty, authorized confirmation and server-only navigation.
+These tests use the actual payment template with a stub for the shared text input and a stubbed `window.Stripe`. Other rendered cases cover pause, uncertainty, authorized confirmation and server-only navigation. The mocked router cannot prove a real route activates. The synthetic card elements cannot prove a provider integration.
 
-### Router integration evidence for the status route
+<a id="router-integration-evidence-for-the-status-route"></a>
 
-The later routing correction was validated on 23 October 2026, separately from the original full implementation run. With the final test fixture, the original route failed six cases and passed two; after removing the obsolete child guard, all eight passed. The earlier fixture iterations are retained in local logs and are not substituted for this same-test before/after comparison.
+### The eight status-route cases
+
+On 23 October 2026 the final route fixture was run against the old and corrected child routes. The old route failed six cases and passed two. With the obsolete guard removed, the same eight passed. The earlier fixture iterations have separate local logs.
 
 | Exact test name in `checkout.routes.spec.ts` | Observed boundary |
 | --- | --- |
@@ -962,13 +1416,15 @@ The later routing correction was validated on 23 October 2026, separately from t
 | `handles a direct status URL without a checkout identity without sending payment requests` | Shows the missing-identity message and issues no HTTP request. |
 | `keeps the production parent authentication guard for anonymous direct visits` | The real parent guard redirects an anonymous visit to login before any checkout HTTP call. |
 
-Every case also checks that the route did not call `prepareCheckout`, `resumeSavedCheckout`, `confirmation`, `cancelSavedCheckout`, construct Stripe or call `confirmCardPayment`; unexpected non-GET requests fail the fixture. The HTTP backend is mocked, while routing, guard execution, component activation and service HTTP construction are real Angular code. This covers the reported integration gap without claiming a real Stripe/browser end-to-end run.
+Every case also checked that opening a status page did not prepare, resume, confirm or cancel a checkout, construct Stripe or call `confirmCardPayment`. Unexpected non-GET traffic failed the fixture. The guard, router, activated component and service HTTP construction were real. The API responses were controlled. The two unauthorized/missing responses (401 and 404) account for two cases under one parameterized test name.
 
-The related checkout run passed **40 tests across eight files**, including these eight Router cases. Do not add the separately repeated eight to that total. A new production build also passed, with its output directed to the task workspace rather than the configured backend static-output directory. No backend tests, database migration/reset, application host or provider operation was run for this correction.
+The related frontend run passed **40 tests across eight files**, including those eight cases. A production build passed with output redirected to the task workspace. This focused correction ran no backend suite, database migration/reset, host or provider operation. The modeled reload and mocked HTTP boundary do not establish a real browser/Stripe end-to-end payment. [Router testing APIs](https://angular.dev/guide/routing/testing)
 
-### What the recorded full run established
+<a id="what-the-recorded-full-run-established"></a>
 
-The retained implementation report and logs record the following run on 23 October 2026. The backend/full frontend totals and migration results below remain the **original recorded run**, not a new full-suite run for the route correction. The later 40-test frontend subset and production build are reported above.
+### The original full implementation run
+
+The original implementation report records these results for **23 October 2026**. Keep the numbers with their scope. The 36 SQL/HTTP cases already count toward 411 backend cases. The later 40 frontend tests are a focused run, separate from the original 281. The eight Router cases are already inside the 40.
 
 | Recorded check | Result and scope |
 | --- | --- |
@@ -979,19 +1435,21 @@ The retained implementation report and logs record the following run on 23 Octob
 | EF model consistency | No pending model changes against the generated migration model. |
 | Safe Newman collection | 26 requests, 105 assertions, zero failures. Of 184 items, 158 conditional items did not execute; mutation/destructive/external flags remained false. This does not cover payment-provider success. |
 
-The retained protocol-file hashes were compared with the corresponding documented files, tying the original implementation evidence to the linked commits. The original report's “uncommitted” wording describes its earlier run. The two later routing files have their own working-tree hashes above and are not part of the original full-run total. No new frontend commit or publication is claimed.
+The original report initially called the implementation files “uncommitted.” The article subsequently compared their retained fingerprints to the files at the documented commits. The later route/test pair has its own local hashes. Its focused run never replaced the original full-suite numbers.
 
-SQL concurrency used real SQL Server contexts/connections and actual migrations, not `EnsureCreated` or an in-memory substitute. Provider operations were controlled through `ICheckoutProvider`. The HTTP test used real local Kestrel, real raw-body signature verification and a SQL insert-failure trigger. Its header-based `A4AuthHandler` is test-only; production does not authenticate through those headers.
+The SQL tests used real SQL Server contexts/connections and actual migrations. They did not substitute `EnsureCreated` or an in-memory provider. `ICheckoutProvider` supplied controlled provider behavior. The HTTP fixture used real local Kestrel, raw-body signature verification, a synthetic HMAC signature and a SQL trigger that could reject an insert. Its header-based `A4AuthHandler` exists only in tests. Production authentication does not trust those headers.
 
-**Stripe sandbox create/retrieve, card confirmation, strong customer authentication (SCA), declines and real webhook delivery were not exercised in that recorded run.** Adapter compilation is not integration proof. Current API-version/account behavior must be tested with deliberately configured sandbox context before release. The separately corrected routing issue demonstrates why component tests need route integration coverage; it does not close the unexercised provider integration boundary.
+**What the full run left open:** real Stripe sandbox create/retrieve, card confirmation, SCA, declines and real webhook delivery. Real account/API-version behavior still needed a deliberately configured sandbox run. The later route correction proved an application routing connection. It did not supply the missing provider evidence.
 
-## Local use and the current operational boundary
+<a id="local-use-and-the-current-operational-boundary"></a>
 
-The following commands are a development reference, not commands executed for this article and not instructions to activate ordinary/live payment. Use matching backend/frontend source versions. Identify the intended SQL database, review its schema and take an appropriate backup before any schema operation. Normal application startup runs migrations and seeding; starting the host is not a read-only database inspection.
+## Local operations and migration
 
-### Inspect and apply the additive schema deliberately
+The commands below are the article's development reference. They were not executed for this rewrite. Match the repository versions first. Identify the intended SQL Server database, inspect its current schema and take an appropriate backup before changing it. Starting the normal host runs migrations and seeding. Starting it just to “look around” can therefore write data.
 
-From backend repository root, the EF design-time factory expects the API directory's `appsettings.json`. It reads `DefaultConnection` while constructing the context; the explicit command-line connection below selects the reviewed target for the migration operation. Do not assume a machine's default connection is safe.
+### Inspect the schema before applying the migration
+
+From the backend root, move to the API directory so the EF design-time factory can find `appsettings.json`. The factory reads `DefaultConnection` to construct its context. The explicit command-line connection selects the reviewed operation target.
 
 ```powershell
 Set-Location Main/LiliShop.API
@@ -999,15 +1457,13 @@ $developmentConnection = '<VERIFIED DEVELOPMENT SQL SERVER CONNECTION>'
 dotnet ef migrations list --project ../LiliShop.Infrastructure/LiliShop.Infrastructure.csproj --startup-project LiliShop.API.csproj --context ShopDbContext --connection $developmentConnection
 ```
 
-Inspect `__EFMigrationsHistory` in that identified database. The preceding migration is `20261022152136_A3_OrderMoneySnapshots`; the additive target is `20261023053141_A4_DurableCheckout`. Review the generated migration/SQL and backup before an owner-controlled upgrade:
+Inspect `__EFMigrationsHistory` there. The migration immediately before this work is `20261022152136_A3_OrderMoneySnapshots`. The target is `20261023053141_A4_DurableCheckout`. Review the generated migration/SQL and backup before the owner applies the upgrade:
 
 ```powershell
 dotnet ef database update 20261023053141_A4_DurableCheckout --project ../LiliShop.Infrastructure/LiliShop.Infrastructure.csproj --startup-project LiliShop.API.csproj --context ShopDbContext --configuration Release --connection $developmentConnection
 ```
 
-This adds six tables, two nullable attempt columns and a default legacy-version column, indexes/foreign keys/checks and the disabled/paused control seed. It does not reprice historical orders, backfill money, associate old PaymentIntents or reconcile historical financial events. Applying schema is separate from deciding whether any legacy evidence can be adopted.
-
-Read-only checks after an authorized upgrade can include:
+The upgrade adds six tables, two nullable attempt links, the order's default legacy version, the keys/indexes/checks and the closed control seed. It imports no old payment events, guesses no missing prices and links no historical orders to a PaymentIntent. A decision about old financial evidence needs its own review. To inspect the target after an authorized upgrade:
 
 ```sql
 SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId;
@@ -1016,9 +1472,11 @@ SELECT PaymentFlowVersion, COUNT(*) AS OrderCount
 FROM Orders GROUP BY PaymentFlowVersion;
 ```
 
-No down-migration or data deletion is a compatible payment rollback. Preserve expanded schema and evidence, pause starts and keep compatible intake/recovery/review available. Returning to an old binary with the unsafe checkout routes can reintroduce financial authority that this protocol removed.
+An operational rollback keeps the expanded schema and accepted evidence. Pause new starts and keep compatible intake, worker and review paths. The generated `Down` migration removes structures holding evidence. An old binary can also reintroduce unsafe payment routes. Neither is a compatible way to pause this checkout.
 
-### Configuration reference
+<a id="configuration-reference"></a>
+
+### Configuration and safe starting values
 
 | Configuration | Purpose and safe default/example |
 | --- | --- |
@@ -1035,7 +1493,7 @@ No down-migration or data deletion is a compatible payment rollback. Preserve ex
 | Frontend `environment.stripePublishableKey` | Existing Stripe.js public-key setting; it must match any deliberately tested provider environment. A publishable key does not bypass server gates. |
 | SQL `CheckoutControls.NewFlowEnabled`, `StartsPaused` | Authoritative rollout and emergency pause. Seeded false/true and read under transaction lock. These are database fields, not `CheckoutPayment` options. |
 
-For example, a closed configuration has no provider credentials and no test confirmation allowance:
+A closed configuration can look like this:
 
 ```json
 {
@@ -1049,68 +1507,233 @@ For example, a closed configuration has no provider credentials and no test conf
 }
 ```
 
-Missing webhook context intentionally returns 503, so a receipt endpoint expected to accept in-flight events must have its protected signing/account context configured. Do not confuse “closed starts” with “turn off all receipt processing.” `IOptions` values are injected into scoped services; the authoritative rollout control is still the SQL row read by each protocol transaction.
+An endpoint that must continue receiving in-flight events needs its protected signing and account settings even while starts are closed. Missing webhook context intentionally gives 503. Services receive `IOptions` values. The control row remains the shared source of rollout and pause state.
 
-### Reproducing tests requires the right environment
+### Reproduce the tests only in the intended environment
 
-Backend SQL tests read only the explicit `LILISHOP_A4_SQL` environment variable. The fixture requires a fully migrated disposable database whose name starts `LiliShop_A4_` and ends `_Races`. **The fixture resets checkout rows and stock counters in that named test database.** It must never point to ordinary application data. Without the variable, its custom fact/theory attributes skip those cases, so a green run with skips does not reproduce the recorded zero-skip run.
+The backend SQL fixture reads the explicit environment variable `LILISHOP_A4_SQL`. The disposable database must already be fully migrated. Its name must start with `LiliShop_A4_` and end with `_Races`. **The fixture resets checkout rows and stock counters in that database.** Never use an ordinary application database. Without the variable, the custom fact/theory attributes skip these cases. A green run with skipped cases does not reproduce the zero-skip result.
 
-From backend repository root, after deliberately provisioning such a disposable database:
+From the backend root, after provisioning that disposable database:
 
 ```powershell
 $env:LILISHOP_A4_SQL = '<EXPLICIT CONNECTION TO A DISPOSABLE LiliShop_A4_example_Races DATABASE>'
 dotnet test Main/Applications/Lili.Shop.Tests/Lili.Shop.Tests.csproj --configuration Release --no-restore
 ```
 
-Do not copy the placeholder as a valid connection or interpret the command as provisioning the schema. The recorded run used .NET SDK 10.0.402, EF 10.0.10, Stripe.net 52.1.1 and SQL Server 15.0.2000.5. The custom provider and clock are installed by the fixture; no real provider key is needed for those contracts. After an isolated run, restore closed test admission through reviewed controls; the retained validation did so.
+The placeholder is not a connection string or a provisioning command. The recorded environment used .NET SDK 10.0.402, EF 10.0.10, Stripe.net 52.1.1 and SQL Server 15.0.2000.5. The fixture supplies the fake provider and clock and needs no real provider key. The recorded validation returned admission to its closed state afterward.
 
-For the frontend, work from the directory containing `package.json` and `src/`. The recorded tools were Node 24.19.0, npm 11.19.1, Angular 22 and Vitest 4.1.8. A retained Vitest runner configuration used `pool: 'threads', maxWorkers: 1`:
+From the frontend directory containing `package.json` and `src/`, the recorded setup used Node 24.19.0, npm 11.19.1, Angular 22 and Vitest 4.1.8. The retained Vitest configuration used `pool: 'threads', maxWorkers: 1`.
 
 ```powershell
 npm test -- --watch=false --runner-config '<PATH TO THE RETAINED vitest.config.mjs>'
 npm run build -- --configuration production
 ```
 
-Existing frontend integration fixtures also require the isolated API at `http://127.0.0.1:6001`, a matching fully migrated test database, Redis at port 16379 and synthetic local authentication/signature context. The retained runtime helper starts that closed API with blank external credentials and the separate `_Fresh` database. It also copies runtime appsettings into an isolated content directory. These machine-local helpers/evidence are not committed application features. Review their target database/ports/configuration before reuse; no runtime service was started for this article.
+Existing frontend integration fixtures also need the isolated API at `http://127.0.0.1:6001`, its matching fully migrated database, Redis on port 16379, and synthetic local authentication and signature settings. The retained runtime helper starts the closed API with blank external credentials, uses a separate `_Fresh` database and copies runtime appsettings into an isolated content directory. These are machine-local helpers. Review their target, ports and settings before reusing them.
 
-The production build writes to the repository's configured backend `wwwroot` output. That is a local build artifact, not a deployment. Safe Newman evidence came from the existing Postman collection with all mutation/external flags false and the same isolated host; it must not be described as testing Stripe payment completion.
+The usual production build writes to the configured backend `wwwroot`. That produces local static files. It does not deploy the site. The safe Newman run used the existing Postman collection, the isolated host and disabled mutation/external flags. It established no Stripe payment completion. The [release requirements](#controls-authorization-and-retired-behavior) still apply to this documented version.
 
-### What still needs an operational decision
+# Reference · The exact schema, code and evidence
 
-Before any release, safe fulfillment must exist and be tested across partial failure; a deliberate Stripe sandbox run must cover create/confirm/SCA/context/version/delayed duplicate delivery; old clients/writers and legacy pending payments need a reviewed cutover; and capacity must be measured. No setting in this guide completes those prerequisites.
+<a id="appendix-c-complete-database-reference"></a>
 
-Operations must own review of captured money that cannot safely bind, durable-accept failures, repeated worker exceptions, lease reclaims, oldest pending receipt and blocked handoff age. The current audit endpoint helps inspect local counts. It is not a cumulative technical-failure metric, full review dashboard or remote-orphan discovery tool. A low-volume percentage alone cannot replace case review of unexplained duplicate/mismatched money.
+## SQL dictionary and constraints
 
-Already-issued secrets may still capture while starts are paused. Verified holds remain reserved beyond checkout expiry because downstream processing is blocked. Compatible rollback keeps those facts, holds, receipts and handoffs, retains receipt/worker availability and closes starts. These limits explain the present implementation without assuming future code already works.
+Use the lifecycle appendix for **when** a value is written. Use the tables below when you need the exact declaration in C# and SQL. `S` means the example checkout GUID and `A` means the example attempt GUID in the [API payloads](#api-reference). The email, dates and identifiers are examples. A `?` on a CLR value type or string means the value can be null.
 
-## Appendix A. Glossary
+None of the six new tables has a per-column SQL default constraint. A .NET constructor can supply an initial value without giving arbitrary SQL inserts the same default. SQL identity counters and the seeded control row are separate. The application supplies the new GUID keys. These six entities do not inherit `BaseEntity` or acquire inherited `CreatedDate`/`ModifiedDate` fields. The order version on the **existing** `Orders` table does have a SQL default of 0. [Additive migration][b-migration] · [Entity declarations][b-records] · [Entity mappings][b-config] · [Order mapping in the context][b-db] · [Reservation mapping][b-hold-config] · [Designer][b-designer] · [EF model snapshot][b-snapshot]
 
-| Term | Meaning here |
-| --- | --- |
-| Idempotency | Repeating one identified operation does not create an additional effect. Stripe create idempotency and local database transition idempotency are separate layers. |
-| Durable inbox | SQL receipt storage that survives process interruption and is committed before HTTP acceptance. |
-| Lease | Temporary ownership of work until a saved expiry time. |
-| Fencing token | A random claim identity checked before publishing/acknowledging, so a stale worker cannot act as the current worker. |
-| Snapshot | Saved purchase/order facts that preserve the agreed values instead of rereading mutable prices. |
-| Minor units | Integer payment units; for supported currencies, 65 EUR is 6500 cents. |
-| Conditional update | A database update whose predicate must still hold when the write executes; affected-row count reports success. |
-| Reconciliation | Comparing local records and provider evidence, preserving mismatches for a decision rather than guessing money or association. |
-| Fulfillment | Downstream stock deduction, invoice, email and dispatch work after money is verified. Its safe consumer is absent here. |
-| Invariant | A rule that must stay true, such as expected provider money matching the saved purchase. |
-| PaymentIntent | Stripe's stateful payment object; its identity is different from an order, browser callback or event ID. |
-| Client secret | Sensitive provider authorization released to the owner's browser for one payment; not stored payment proof. |
-| Atomic commit | All selected SQL changes become durable together, or none of them do. It cannot include a separate Stripe network success. |
-| Foreign key | A real database constraint referencing an existing parent key. A GUID/string inside JSON is only correlation data. |
-| Unique filtered index | A uniqueness rule applying only to rows meeting its filter; nullable attempt links preserve multiple legacy rows. |
-| SCA | Strong customer authentication, such as a bank challenge. Actual provider SCA behavior remains outside the recorded local validation. |
-| Signal / Observable | Angular reactive value / RxJS stream. They coordinate UI behavior, while the server remains financial authority. |
-| Handoff | A durable instruction for a later consumer. Its existence does not mean that instruction was executed. |
+<a id="checkoutsessions--checkoutsession"></a>
 
-## Appendix B. Type and member reference
+### CheckoutSessions · Exact columns
 
-This reference separates added types from modified types. “Added” describes the documented commit's change relative to its parent, not an uncommitted file. Significant helpers and DTO fields are included; generated model scaffolding is grouped with the migration. There is **no new production enum**: checkout/inbox/handoff states are strings, and existing order/inventory enums are reused.
+The start transaction fixes the request and quote for the lifetime of the checkout. The order link, lifecycle state and review reason track later work.
+
+| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
+| --- | --- | --- | --- | --- |
+| `Id` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Checkout identity; stable primary key. Example: `S`. |
+| `OwnerId` | `int` / `int` | No | `0` / no SQL default | Authenticated numeric owner; immutable, no user FK. Example: `42`. |
+| `BuyerEmail` | `string` / `nvarchar(256)` | No | `""` / no SQL default | Saved verified buyer email; immutable. Example: `buyer@example.test`. |
+| `RequestKey` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Owner-scoped logical start identity; immutable. Example: `request GUID in the API example`. |
+| `RequestHash` | `string` / `nvarchar(64)` | No | `""` / no SQL default | SHA-256 of normalized serialized CheckoutStart; immutable. Example: `64 uppercase hex characters`. |
+| `PurchaseJson` | `string` / `nvarchar(max)` | No | `""` / no SQL default | Server-priced PurchaseSnapshot JSON, including address; immutable. Example: `saved 60 + 5 = 65 EUR purchase`. |
+| `PurchaseHash` | `string` / `nvarchar(64)` | No | `""` / no SQL default | SHA-256 of exact PurchaseJson; immutable and sent in metadata. Example: `64 uppercase hex characters`. |
+| `FlowVersion` | `int` / `int` | No | `1` / no SQL default | Protocol version; immutable and constrained to 1. Example: `1`. |
+| `CreatedAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Local creation time; immutable. Example: `2026-10-23T10:00:00Z`. |
+| `ExpiresAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Fixed local lifetime boundary; immutable. Example: `2026-10-23T10:20:00Z`. |
+| `State` | `string` / `nvarchar(40)` | No | `"Preparing"` / no SQL default | Mutable checkout lifecycle string, not a SQL enum. Example: `Ready`. |
+| `ReviewReason` | `string?` / `nvarchar(100)` | Yes | `null` / no SQL default | Mutable reason or uncertainty diagnostic; may coexist with verified state. Example: `null or provider_outcome_uncertain`. |
+| `OrderId` | `int?` / `int` | Yes | `null` / no SQL default | Optional real FK assigned when local readiness commits. Example: `null while preparing; 123 when ready`. |
+
+<a id="checkoutpaymentattempts--checkoutpaymentattempt"></a>
+
+### CheckoutPaymentAttempts · Exact columns
+
+The first seven fields identify the attempt and expected agreement. Provider ID, first-create window and verified fields are set once. The two lease fields must remain writable for reclaim.
+
+| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
+| --- | --- | --- | --- | --- |
+| `Id` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Attempt identity; stable primary key. Example: `A`. |
+| `CheckoutId` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Required unique session FK; immutable. Example: `S`. |
+| `AmountMinor` | `long` / `bigint` | No | `0` / no SQL default | Expected integer money, not an observed provider amount; immutable. Example: `6500`. |
+| `Currency` | `string` / `nvarchar(3)` | No | `""` / no SQL default | Saved lowercase expected currency; immutable. Example: `eur`. |
+| `ProviderAccount` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Saved direct-account identity; immutable. Example: `acct_example`. |
+| `LiveMode` | `bool` / `bit` | No | `false` / no SQL default | Saved expected provider mode; immutable. Example: `false`. |
+| `ProviderKey` | `string` / `nvarchar(150)` | No | `""` / no SQL default | Stable global unique create-operation key; immutable. Example: `checkout-v1:<A>:create`. |
+| `PaymentIntentId` | `string?` / `nvarchar(256)` | Yes | `null` / no SQL default | Real provider identity; null until associated, then cannot be replaced. Example: `null then pi_example65`. |
+| `FirstCreateAt` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | First persisted create-call boundary; set once. Example: `2026-10-23T10:00:01Z`. |
+| `CreateDeadline` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | First-create time plus 23 hours; set once. Example: `2026-10-24T09:00:01Z`. |
+| `LeaseToken` | `Guid?` / `uniqueidentifier` | Yes | `null` / no SQL default | Mutable random preparation fencing token. Example: `worker GUID, then null`. |
+| `LeaseUntil` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | Mutable preparation lease end. Example: `2026-10-23T10:02:01Z`. |
+| `VerifiedAt` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | Local financial-verification time; set once. Example: `2026-10-23T10:05:00Z`. |
+| `VerifiedEventId` | `string?` / `nvarchar(100)` | Yes | `null` / no SQL default | First verified receipt identity; set once, correlation not FK. Example: `evt_example65`. |
+| `VerifiedFactsHash` | `string?` / `nvarchar(64)` | Yes | `null` / no SQL default | Hash of curated successful ProviderFacts; set once. Example: `64 uppercase hex characters`. |
+
+<a id="paymentinbox--paymentinbox"></a>
+
+### PaymentInbox · Exact columns
+
+Treat the stored original receipt evidence separately from its processing fields. In `FactsJson` the amount `6500` paired with `eur` means **6500 minor units, or 65 EUR**. The JSON text `null` is a possible value in this nonnullable SQL column.
+
+| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
+| --- | --- | --- | --- | --- |
+| `Id` | `long` / `bigint` | No | `0` / IDENTITY(1,1) | SQL-generated durable receipt/work ordering key. Example: `1`. |
+| `ProviderAccount` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Signed/configured account context; immutable receipt fact. Example: `acct_example`. |
+| `EventId` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Provider receipt identity within account; immutable. Example: `evt_example65`. |
+| `EventType` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Signed event classification; immutable. Example: `payment_intent.succeeded`. |
+| `ApiVersion` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Signed event API version; immutable. Example: `exact StripeConfiguration.ApiVersion value`. |
+| `LiveMode` | `bool` / `bit` | No | `false` / no SQL default | Signed event envelope mode; immutable. Example: `false`. |
+| `ReceivedAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Local acceptance time; immutable, not provider event ordering. Example: `2026-10-23T10:05:00Z`. |
+| `PayloadHash` | `string` / `nvarchar(64)` | No | `""` / no SQL default | SHA-256 of exact signed raw text; immutable; raw payload absent. Example: `64 uppercase hex characters`. |
+| `FactsJson` | `string` / `nvarchar(max)` | No | `""` / no SQL default | Curated ProviderFacts JSON or literal JSON null; immutable. Example: `financial facts for 6500 eur, or null text`. |
+| `State` | `string` / `nvarchar(40)` | No | `"Pending"` / no SQL default | Mutable receipt processing classification. Example: `Pending, Processing, Completed, Ignored or Review`. |
+| `Reason` | `string?` / `nvarchar(100)` | Yes | `null` / no SQL default | Mutable ignored/review/fault classification. Example: `null or financial_facts_mismatch`. |
+| `LeaseToken` | `Guid?` / `uniqueidentifier` | Yes | `null` / no SQL default | Mutable random inbox fencing token. Example: `worker GUID, then null`. |
+| `LeaseUntil` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | Mutable inbox claim deadline. Example: `2026-10-23T10:07:00Z`. |
+| `DeliveryAttempts` | `int` / `int` | No | `0` / no SQL default | Mutable count of local claims, not webhook HTTP delivery count. Example: `1; 2 after reclaim`. |
+| `CompletedAt` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | Local worker acknowledgement time; also used for review/ignored completion. Example: `2026-10-23T10:05:02Z`. |
+
+<a id="fulfillmenthandoffs--fulfillmenthandoff"></a>
+
+### FulfillmentHandoffs · Exact columns
+
+The six fields form one immutable instruction. The kind and state strings below are CLR initializers. SQL has no allowed-state constraint for these strings.
+
+| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
+| --- | --- | --- | --- | --- |
+| `Id` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Durable handoff identity; immutable. Example: `handoff GUID`. |
+| `AttemptId` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Required unique attempt FK; immutable. Example: `A`. |
+| `OrderId` | `int` / `int` | No | `0` / no SQL default | Required unique order FK; immutable. Example: `123`. |
+| `Kind` | `string` / `nvarchar(60)` | No | `"FulfillVerifiedPaymentV1"` / no SQL default | Versioned downstream instruction; immutable. Example: `FulfillVerifiedPaymentV1`. |
+| `State` | `string` / `nvarchar(40)` | No | `"BlockedAwaitingA5"` / no SQL default | Blocked contract state; immutable in this implementation. Example: `BlockedAwaitingA5`. |
+| `CreatedAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Local financial-commit preparation time; immutable. Example: `2026-10-23T10:05:01Z`. |
+
+<a id="checkoutcontrols--checkoutcontrol"></a>
+
+### CheckoutControls · Exact columns
+
+Only ID 1 is allowed. Other fields reflect the most recent control decision. Revision zero is a seed without an audit entry.
+
+| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
+| --- | --- | --- | --- | --- |
+| `Id` | `int` / `int` | No | `1` / no SQL default | Singleton PK; never database-generated; only 1 permitted. Example: `1`. |
+| `NewFlowEnabled` | `bool` / `bit` | No | `false` / no SQL default | Mutable SQL rollout flag. Example: `false`. |
+| `StartsPaused` | `bool` / `bit` | No | `true` / no SQL default | Mutable SQL emergency pause flag. Example: `true`. |
+| `Revision` | `long` / `bigint` | No | `0` / no SQL default | Mutable compare-under-lock version; increments per change. Example: `0 initially, then 1`. |
+| `ChangedBy` | `string` / `nvarchar(100)` | No | `"migration"` / no SQL default | Mutable last actor string. Example: `migration, numeric actor or payment-verifier`. |
+| `ChangedAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Mutable last-change time. Example: `2026-10-23T00:00:00Z seed`. |
+
+<a id="checkoutcontrolaudits--checkoutcontrolaudit"></a>
+
+### CheckoutControlAudits · Exact columns
+
+Each service change adds a permanent record of its outcome. Actor and reason remain available after the next change updates the singleton.
+
+| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
+| --- | --- | --- | --- | --- |
+| `Id` | `long` / `bigint` | No | `0` / IDENTITY(1,1) | SQL-generated append-only audit identity. Example: `1`. |
+| `Revision` | `long` / `bigint` | No | `0` / no SQL default | Unique control revision represented by this immutable history row. Example: `1`. |
+| `NewFlowEnabled` | `bool` / `bit` | No | `false` / no SQL default | Immutable copy of resulting rollout flag. Example: `false`. |
+| `StartsPaused` | `bool` / `bit` | No | `false` / no SQL default | Immutable copy of resulting pause flag. Example: `true`. |
+| `Actor` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Immutable change actor string. Example: `42 or payment-verifier`. |
+| `Reason` | `string` / `nvarchar(250)` | No | `""` / no SQL default | Immutable human/automatic reason. Example: `financial_facts_mismatch`. |
+| `ChangedAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Immutable local change time. Example: `2026-10-23T10:05:01Z`. |
+
+### Primary keys and deletes
+
+The six primary keys are `PK_CheckoutSessions`, `PK_CheckoutPaymentAttempts`, `PK_PaymentInbox`, `PK_FulfillmentHandoffs`, `PK_CheckoutControls` and `PK_CheckoutControlAudits`. Receipt/audit IDs use SQL `bigint IDENTITY(1,1)`. Session, attempt and handoff use GUIDs. SQL never generates the control ID.
+
+| Exact added foreign key | Child → parent key | Optional? / delete action |
+| --- | --- | --- |
+| `FK_CheckoutSessions_Orders_OrderId` | `CheckoutSessions.OrderId` → `Orders.Id` | Nullable / Restrict |
+| `FK_CheckoutPaymentAttempts_CheckoutSessions_CheckoutId` | `CheckoutPaymentAttempts.CheckoutId` → `CheckoutSessions.Id` | Required / Restrict |
+| `FK_Orders_CheckoutPaymentAttempts_CheckoutAttemptId` | `Orders.CheckoutAttemptId` → `CheckoutPaymentAttempts.Id` | Nullable / Restrict |
+| `FK_InventoryReservations_CheckoutPaymentAttempts_CheckoutAttemptId` | `InventoryReservations.CheckoutAttemptId` → `CheckoutPaymentAttempts.Id` | Nullable / Restrict |
+| `FK_FulfillmentHandoffs_CheckoutPaymentAttempts_AttemptId` | `FulfillmentHandoffs.AttemptId` → `CheckoutPaymentAttempts.Id` | Required / Restrict |
+| `FK_FulfillmentHandoffs_Orders_OrderId` | `FulfillmentHandoffs.OrderId` → `Orders.Id` | Required / Restrict |
+
+All six new foreign keys specify `Restrict`. The retained generated SQL uses `ON DELETE NO ACTION`, so a parent deletion cannot cascade away linked evidence. That alone cannot stop someone editing business fields or deleting an unreferenced row. There are no additional user, provider, event, audit-control or JSON-purchase foreign keys.
+
+<a id="every-added-index"></a>
+
+### Every added index
+
+| Exact index name | Columns and uniqueness | Purpose/filter |
+| --- | --- | --- |
+| `IX_CheckoutSessions_OwnerId_RequestKey` | `(OwnerId,RequestKey)`, unique | One logical start per owner/key. No filter. |
+| `IX_CheckoutSessions_OrderId` | `OrderId`, unique | At most one checkout per linked order; `[OrderId] IS NOT NULL`. |
+| `IX_CheckoutSessions_State_ExpiresAt` | `(State,ExpiresAt)`, nonunique | Lifecycle/expiry scan. |
+| `IX_CheckoutPaymentAttempts_CheckoutId` | `CheckoutId`, unique | Version 1 allows one attempt per session. |
+| `IX_CheckoutPaymentAttempts_ProviderKey` | `ProviderKey`, unique | Stable create-operation identity, globally unique within this table rather than account-qualified. |
+| `IX_CheckoutPaymentAttempts_ProviderAccount_LiveMode_PaymentIntentId` | `(ProviderAccount,LiveMode,PaymentIntentId)`, unique | One local association in that provider context; `[PaymentIntentId] IS NOT NULL`. |
+| `IX_PaymentInbox_ProviderAccount_EventId` | `(ProviderAccount,EventId)`, unique | Receipt uniqueness; mode is stored/checked but is not part of this index. |
+| `IX_PaymentInbox_State_LeaseUntil` | `(State,LeaseUntil)`, nonunique | Claim/reclaim scan. |
+| `IX_FulfillmentHandoffs_AttemptId` | `AttemptId`, unique | At most one handoff per attempt. |
+| `IX_FulfillmentHandoffs_OrderId` | `OrderId`, unique | At most one handoff per order. |
+| `IX_CheckoutControlAudits_Revision` | `Revision`, unique | One audit row per recorded control revision. |
+| `IX_Orders_CheckoutAttemptId` | `CheckoutAttemptId`, unique | At most one order per attempt; `[CheckoutAttemptId] IS NOT NULL`. |
+| `IX_InventoryReservations_CheckoutAttemptId_ProductVariantId` | `(CheckoutAttemptId,ProductVariantId)`, unique | One saved hold per attempt/variant, regardless of hold state; `[CheckoutAttemptId] IS NOT NULL`. |
+
+There are 13 added indexes, 11 unique and two nonunique. The filters let multiple legacy rows keep null links. The attempt-plus-variant index covers a released hold too, since its filter only checks the presence of the attempt link. No separate unique index covers `LeaseToken`. No index by itself proves financial completion.
+
+### New check constraints
+
+| Added check | Exact expression | Meaning |
+| --- | --- | --- |
+| `CK_Checkout_Version` | `[FlowVersion] = 1` | Only the implemented session flow version. |
+| `CK_CheckoutAttempt_Amount` | `[AmountMinor] > 0 AND [AmountMinor] <= 99999999` | Positive bounded expected minor amount. |
+| `CK_CheckoutControl_Singleton` | `[Id] = 1` | Only singleton control key 1. |
+
+SQL also enforces column lengths and nullability. It does not check every state string, hash format, JSON shape, email identity, amount/currency match, circular order/checkout agreement or stock backing. It has no trigger that performs `BoundAsync`. The earlier order-money constraint remains in force. It is not one of the three additions above.
+
+<a id="exact-tracked-write-immutability-sets"></a>
+
+### Exact tracked-write guards
+
+| Entity | Immutable after insert through guarded tracked saves | Set-once/progress fields |
+| --- | --- | --- |
+| `CheckoutSession` | `OwnerId`, `BuyerEmail`, `RequestKey`, `RequestHash`, `PurchaseJson`, `PurchaseHash`, `FlowVersion`, `CreatedAt`, `ExpiresAt` | `State`, `ReviewReason`, `OrderId` track workflow. Primary key identity follows EF key rules. Deletion rejected. |
+| `CheckoutPaymentAttempt` | `CheckoutId`, `AmountMinor`, `Currency`, `ProviderAccount`, `LiveMode`, `ProviderKey` | Once nonnull: `PaymentIntentId`, `FirstCreateAt`, `CreateDeadline`, `VerifiedAt`, `VerifiedEventId`, `VerifiedFactsHash` cannot change/clear. `LeaseToken`, `LeaseUntil` mutable. Deletion rejected. |
+| `PaymentInbox` | `ProviderAccount`, `EventId`, `EventType`, `ApiVersion`, `LiveMode`, `ReceivedAt`, `PayloadHash`, `FactsJson` | `State`, `Reason`, `LeaseToken`, `LeaseUntil`, `DeliveryAttempts`, `CompletedAt` mutable. Deletion rejected. |
+| `FulfillmentHandoff`, `CheckoutControlAudit` | Every tracked modification and deletion rejected | No current mutable processing contract. |
+| `CheckoutControl` | Singleton/check constraints; no new snapshot guard preventing ordinary field edits | Service controls locking/revision/audit policy. Direct context/SQL writers are not automatically turned into audited service calls. |
+| Existing `Order` | Added immutable `PaymentFlowVersion`, `CheckoutAttemptId`; existing money fields remain protected | Status can change through authorized protocol; deeper order/item/address/provider consistency is checked by `BoundAsync`. |
+
+<a id="migration-preservation-and-evidence"></a>
+
+### What the generated schema preserves
+
+The generated Designer and model snapshot describe the same six new entities, 62 fields, three additions to existing tables, six new foreign keys, 13 indexes and three new checks. `Up` expands the schema and seeds closed controls. Existing orders receive version 0 and keep null new associations. There is no price backfill, event import, legacy payment adoption or seeded audit revision 0. Generated `Down` is a structural inverse. For financial rollback, preserve the evidence instead. See the [original upgrade and fresh-database checks](#what-the-recorded-full-run-established).
+
+<a id="appendix-f-types-and-members"></a>
+
+## Appendix F · Types and members reference
+
+“Added” and “modified” compare the documented commits with their parents. The separate working-tree route fix is identified explicitly. There is no new production enum for checkout, inbox or handoff states. The code uses strings for those states and reuses the order/inventory enums.
 
 ### Added production types and dependencies
+
+The six simple entities declare 62 properties in total. The [SQL dictionary](#appendix-c-complete-database-reference) gives every field. A public CLR setter alone does not grant permission to replace a tracked value.
 
 | Type | Layer and own dependencies/state | Responsibility and detailed location |
 | --- | --- | --- |
@@ -1138,11 +1761,11 @@ This reference separates added types from modified types. “Added” describes 
 | `A4_DurableCheckout` | Infrastructure migration partial class; no business state or service dependencies. | `Up`, generated target model and generated `Down`; see migration metadata below. Exact historical identifier retained. [Migration][b-migration], [Designer][b-designer]. |
 | `CheckoutInput`, frontend `CheckoutView`, `CheckoutConfirmation` | TypeScript interfaces; no runtime constructor. | New client contracts in [model reference](#frontend-models-and-service-members). [Source][f-model]. |
 
-The database field count is 62 across the six entities. Their simple property declarations are fully covered by the schema tables, so reproducing each class would add no explanation. Mutable CLR setters do not mean tracked mutation is allowed: the context guards impose the policy already described.
+<a id="record-fields-and-contract-helpers"></a>
 
-### Record fields and contract helpers
+### DTOs, internal records and helpers
 
-All backend positional records below declare public init properties through their constructor parameters. They add no hidden service dependency or workflow method. CLR field names remain exact; HTTP naming is camelCase.
+Start with `CheckoutStart` for browser input, `PurchaseSnapshot` for the server-priced agreement, `ProviderRequest` for what leaves the server, and `ProviderFacts` for what comes back. These positional records declare public init properties from their constructor parameters. They have no hidden service dependencies or workflow methods. The type names in this table use exact CLR casing. HTTP serialization supplies the camelCase names.
 
 | Record | Every own field and its meaning |
 | --- | --- |
@@ -1167,9 +1790,11 @@ All backend positional records below declare public init properties through thei
 | `ICheckoutProvider.CreateAsync(ProviderRequest request,CancellationToken ct)` | Preparation calls outside SQL using immutable parameters/key; returns facts and optional secret, may fail with an uncertain remote outcome. |
 | `ICheckoutProvider.RetrieveAsync(string paymentIntentId,CancellationToken ct)` | Preparation recovery/confirmation retrieve a known identity outside SQL. There is no update/reprice/refund/cancel method in this interface. |
 
-### Backend service method reference
+<a id="backend-service-method-reference"></a>
 
-Public checkout service operations accept optional `CancellationToken ct=default`; the internal transaction/binding/release helpers receive an explicit token from their caller. `CheckoutService`'s detailed ordered flow is explained in [preparation](#preparation-before-confirmation), [holds](#all-stock-holds-and-the-order-become-ready-together) and [confirmation](#confirmation-is-a-controlled-release-of-authority).
+### Backend methods
+
+Public checkout operations accept an optional `CancellationToken ct=default`. A cancellation token lets the caller signal that work should stop. Internal transaction, binding and release helpers receive the token explicitly. Do not equate cancellation of a local HTTP request with cancellation of a Stripe payment. Follow [preparation](#preparation-before-confirmation), [holds](#all-stock-holds-and-the-order-become-ready-together) and [confirmation](#confirmation-is-a-controlled-release-of-authority) for the call order.
 
 | `CheckoutService` member | Caller → result; checks and failure/concurrency role |
 | --- | --- |
@@ -1219,7 +1844,11 @@ Public checkout service operations accept optional `CancellationToken ct=default
 | `A4_DurableCheckout.Down(MigrationBuilder)` | Generated inverse schema metadata; would remove the expansion and evidence tables. It is not a compatible operational rollback and is not executed/recommended here. |
 | Designer `BuildTargetModel(ModelBuilder)` | Generated target model for this migration. Captures exact schema metadata; no independent checkout business method. |
 
-### Modified backend types and integration members
+<a id="modified-backend-types-and-integration-members"></a>
+
+### Existing backend types that changed
+
+No checkout-specific application DTO mapper was added. The service/controller construct the new records directly and use existing HTTP serialization. Existing `OrderItem`, `ProductItemOrdered`, `Address` and `VariantSnapshotBuilder` supply purchase details. Import, byte-order mark and comment edits do not add payment behavior.
 
 | Modified type/member | What changed and why it matters |
 | --- | --- |
@@ -1246,15 +1875,17 @@ Public checkout service operations accept optional `CancellationToken ct=default
 | Removed `UpdateOrderPaymentStatusByPaymentIntentIdAsync`, `VerifyPaidAmountMatchesOrder` | Deletes old status-before-check/inline downstream flow and merely diagnostic amount comparison. Retained legacy preparation helpers are not the new protocol. |
 | `ShopDbContextModelSnapshot.BuildModel` | Generated model expanded with six entities, three columns, relationships, indexes and seed. Shared with generated Designer; not an independent runtime algorithm. [Source][b-snapshot]. |
 
-No application DTO mapper was added for checkout. New records are explicitly constructed by the service/controller and serialized by existing HTTP options. Existing `OrderItem`, `ProductItemOrdered`, `Address` and `VariantSnapshotBuilder` are reused. Import/BOM/comment-only edits in modified files are nonbehavioral and do not imply additional payment mechanisms.
+<a id="frontend-models-and-service-members"></a>
 
-### Frontend models and service members
+### Angular models and checkout service methods
+
+The frontend requires a basket ID where the backend permits null. Its state union includes the response-only `Verifying`. Read each model in the context of the endpoint that supplies it.
 
 | Type/member | Contract and responsibility |
 | --- | --- |
 | `CheckoutInput` added interface | `basketId:string`, `deliveryMethodId:number`, `shipToAddress:IAddress`, `lines:{productId:number;productVariantId?:number;quantity:number}[]`. Frontend basket ID is required even though backend accepts null. |
-| Frontend `CheckoutView` added interface | `id`, `attemptId`, `expiresAt`, `currency` strings; `orderId:number|null`; numeric `subtotal`, `shipping`, `total`; `reviewReason:string|null`; state union `Preparing`/`Ready`/`Verifying`/`PaymentVerified`/`ReviewRequired`/`Expired`/`Cancelled`. `Verifying` allows the confirmation response-only state. |
-| `CheckoutConfirmation` added interface | `checkout:CheckoutView`, `clientSecret:string|null`; frontend name differs from backend `ConfirmationView`, while JSON shape matches. |
+| Frontend `CheckoutView` added interface | `id`, `attemptId`, `expiresAt`, `currency` strings; `orderId:number\|null`; numeric `subtotal`, `shipping`, `total`; `reviewReason:string\|null`; state union `Preparing`/`Ready`/`Verifying`/`PaymentVerified`/`ReviewRequired`/`Expired`/`Cancelled`. `Verifying` allows the confirmation response-only state. |
+| `CheckoutConfirmation` added interface | `checkout:CheckoutView`, `clientSecret:string\|null`; frontend name differs from backend `ConfirmationView`, while JSON shape matches. |
 | Angular `CheckoutService` modified type | Injected `http`, `account`, `baskets`, `router`; readonly `baseUrl=environment.apiUrl`. Existing delivery lookup retained; old `createOrder` removed in favor of durable operations. [Source][f-service]. |
 | `getDeliveryMethods()` | Existing observable GET/sort/error behavior retained, with route `orders/deliveryMethods`; not provider preparation. |
 | `storageKey()` private async | Reads one current user, requires email/token, returns owner-scoped key; throws before storage/network if absent. |
@@ -1267,12 +1898,16 @@ No application DTO mapper was added for checkout. New records are explicitly con
 | `confirmation(id)` | POST confirmation authorization; returns `CheckoutConfirmation`. Does not itself invoke Stripe. |
 | `cancelSavedCheckout()` | Reject unknown server identity; POST known cancellation; remove identity only on `Cancelled`. |
 
-### Modified frontend components and templates
+<a id="modified-frontend-components-and-templates"></a>
+
+### Angular components and templates
+
+The review, payment and status pages make different decisions. Review advances the stepper. Payment sequences the calls. The status page displays what the server can prove.
 
 | Type/member | Complete behavior-relevant reference |
 | --- | --- |
 | `CheckoutPaymentComponent` dependencies | Retains required `checkoutForm` input; number/expiry/CVC `viewChild` references; Stripe instance/elements, `cardErrors`, bound `cardHandler`; injected basket/checkout/notification/router/theme/injector/document. New checkout/status signals, polling subscription and destroyed flag replace order-creation assumptions. [Source][f-payment]. |
-| `cardNumberValid`, `cardExpiryValid`, `cardCvcValid`, `loading` | Reactive validity/action state; paired with `checkout:signal<CheckoutView|null>` and `statusMessage:signal<string>`. These are UI state, not persisted money. |
+| `cardNumberValid`, `cardExpiryValid`, `cardCvcValid`, `loading` | Reactive validity/action state; paired with `checkout:signal<CheckoutView\|null>` and `statusMessage:signal<string>`. These are UI state, not persisted money. |
 | `ngOnInit` | Restore known status; display/poll preparing/ready; report unavailable without discarding identity. |
 | `ngAfterViewInit`, `buildStripeElementStyle`, `resolveThemeColor` | Existing Elements setup/theme behavior retained; mount three provider-owned elements, use resolved CSS colors via a temporary probe and reactive theme effect. No readiness authority. |
 | `ngOnDestroy` | Set destroyed flag, unsubscribe polling, destroy all card Elements with cleanup exception handling. |
@@ -1291,197 +1926,11 @@ No application DTO mapper was added for checkout. New records are explicitly con
 | `CHECKOUT_ROUTES` | Modified locally: remove only the obsolete success guard import/binding; the status component handles query identity and server status. Production parent authentication is retained. [Current route/source note][f-routes]. |
 | Existing `successMatchGuard` | Unchanged legacy helper, no longer registered on the status route. It is not the current status access rule. [Retained helper][f-guard]. |
 
-## Appendix C. Complete database reference
+<a id="appendix-d-implementation-coverage-matrix"></a>
 
-The migration is [20261023053141_A4_DurableCheckout.cs][b-migration]. The [configuration][b-config], [context][b-db] and [hold configuration][b-hold-config] provide the application model. Generated [Designer][b-designer] and [model snapshot][b-snapshot] preserve that target schema for EF comparisons; their large generated bodies need no independent tutorial algorithm.
+## Changed-file coverage
 
-The following field tables are derived from the checked migration and entity declarations. `S` and `A` denote the complete fictional checkout/attempt GUIDs used in the API examples; they are explanatory aliases, not SQL literals. All times and emails are illustrative. Each nullable CLR value-type field uses `?`; nullable SQL strings are `string?` even though the migration generic argument is `string`.
-
-None of the six new tables has a per-column SQL default constraint. Identity generation and the seeded control row are called out separately. CLR initializers apply when constructing an object; they are not database defaults for arbitrary SQL inserts. The new GUID keys are supplied by the orchestration. These six types do not inherit `BaseEntity`, so no inherited `CreatedDate`/`ModifiedDate` columns are added.
-
-### CheckoutSessions / CheckoutSession
-
-`StartAsync` creates this row. Preparation assigns its order and advances readiness; verification, review, cancellation and expiry change lifecycle fields. Identity, owner, buyer email, request/purchase evidence and lifetime are guarded against tracked modification/deletion. `OrderId` and lifecycle fields are intentionally progress fields, with deeper consistency checked before money use.
-
-| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
-| --- | --- | --- | --- | --- |
-| `Id` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Checkout identity; stable primary key. Example: `S`. |
-| `OwnerId` | `int` / `int` | No | `0` / no SQL default | Authenticated numeric owner; immutable, no user FK. Example: `42`. |
-| `BuyerEmail` | `string` / `nvarchar(256)` | No | `""` / no SQL default | Saved verified buyer email; immutable. Example: `buyer@example.test`. |
-| `RequestKey` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Owner-scoped logical start identity; immutable. Example: `request GUID in the API example`. |
-| `RequestHash` | `string` / `nvarchar(64)` | No | `""` / no SQL default | SHA-256 of normalized serialized CheckoutStart; immutable. Example: `64 uppercase hex characters`. |
-| `PurchaseJson` | `string` / `nvarchar(max)` | No | `""` / no SQL default | Server-priced PurchaseSnapshot JSON, including address; immutable. Example: `saved 60 + 5 = 65 EUR purchase`. |
-| `PurchaseHash` | `string` / `nvarchar(64)` | No | `""` / no SQL default | SHA-256 of exact PurchaseJson; immutable and sent in metadata. Example: `64 uppercase hex characters`. |
-| `FlowVersion` | `int` / `int` | No | `1` / no SQL default | Protocol version; immutable and constrained to 1. Example: `1`. |
-| `CreatedAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Local creation time; immutable. Example: `2026-10-23T10:00:00Z`. |
-| `ExpiresAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Fixed local lifetime boundary; immutable. Example: `2026-10-23T10:20:00Z`. |
-| `State` | `string` / `nvarchar(40)` | No | `"Preparing"` / no SQL default | Mutable checkout lifecycle string, not a SQL enum. Example: `Ready`. |
-| `ReviewReason` | `string?` / `nvarchar(100)` | Yes | `null` / no SQL default | Mutable reason or uncertainty diagnostic; may coexist with verified state. Example: `null or provider_outcome_uncertain`. |
-| `OrderId` | `int?` / `int` | Yes | `null` / no SQL default | Optional real FK assigned when local readiness commits. Example: `null while preparing; 123 when ready`. |
-
-### CheckoutPaymentAttempts / CheckoutPaymentAttempt
-
-Created together with its session. Preparation claims/reclaims leases, writes the first-create window and associates a real provider ID; financial application writes verified evidence. Expected identity/money/key are immutable. Nonnull provider ID, window and verified fields cannot be replaced through guarded saves. Lease fields are mutable. There is no attempt-status column or collection of replacement attempts.
-
-| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
-| --- | --- | --- | --- | --- |
-| `Id` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Attempt identity; stable primary key. Example: `A`. |
-| `CheckoutId` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Required unique session FK; immutable. Example: `S`. |
-| `AmountMinor` | `long` / `bigint` | No | `0` / no SQL default | Expected integer money, not an observed provider amount; immutable. Example: `6500`. |
-| `Currency` | `string` / `nvarchar(3)` | No | `""` / no SQL default | Saved lowercase expected currency; immutable. Example: `eur`. |
-| `ProviderAccount` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Saved direct-account identity; immutable. Example: `acct_example`. |
-| `LiveMode` | `bool` / `bit` | No | `false` / no SQL default | Saved expected provider mode; immutable. Example: `false`. |
-| `ProviderKey` | `string` / `nvarchar(150)` | No | `""` / no SQL default | Stable global unique create-operation key; immutable. Example: `checkout-v1:<A>:create`. |
-| `PaymentIntentId` | `string?` / `nvarchar(256)` | Yes | `null` / no SQL default | Real provider identity; null until associated, then cannot be replaced. Example: `null then pi_example65`. |
-| `FirstCreateAt` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | First persisted create-call boundary; set once. Example: `2026-10-23T10:00:01Z`. |
-| `CreateDeadline` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | First-create time plus 23 hours; set once. Example: `2026-10-24T09:00:01Z`. |
-| `LeaseToken` | `Guid?` / `uniqueidentifier` | Yes | `null` / no SQL default | Mutable random preparation fencing token. Example: `worker GUID, then null`. |
-| `LeaseUntil` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | Mutable preparation lease end. Example: `2026-10-23T10:02:01Z`. |
-| `VerifiedAt` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | Local financial-verification time; set once. Example: `2026-10-23T10:05:00Z`. |
-| `VerifiedEventId` | `string?` / `nvarchar(100)` | Yes | `null` / no SQL default | First verified receipt identity; set once, correlation not FK. Example: `evt_example65`. |
-| `VerifiedFactsHash` | `string?` / `nvarchar(64)` | Yes | `null` / no SQL default | Hash of curated successful ProviderFacts; set once. Example: `64 uppercase hex characters`. |
-
-### PaymentInbox / PaymentInbox
-
-`ReceiveAsync` creates accepted evidence before HTTP acknowledgement. Claim/application/acknowledgement update processing fields. Initial context/API review can have no `CompletedAt`, because it never entered worker processing. A later payload conflict can preserve an older completion timestamp while changing state to review. Neither that timestamp nor HTTP 200 means financial success. Receipt evidence is guarded against mutation/deletion.
-
-| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
-| --- | --- | --- | --- | --- |
-| `Id` | `long` / `bigint` | No | `0` / IDENTITY(1,1) | SQL-generated durable receipt/work ordering key. Example: `1`. |
-| `ProviderAccount` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Signed/configured account context; immutable receipt fact. Example: `acct_example`. |
-| `EventId` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Provider receipt identity within account; immutable. Example: `evt_example65`. |
-| `EventType` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Signed event classification; immutable. Example: `payment_intent.succeeded`. |
-| `ApiVersion` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Signed event API version; immutable. Example: `exact StripeConfiguration.ApiVersion value`. |
-| `LiveMode` | `bool` / `bit` | No | `false` / no SQL default | Signed event envelope mode; immutable. Example: `false`. |
-| `ReceivedAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Local acceptance time; immutable, not provider event ordering. Example: `2026-10-23T10:05:00Z`. |
-| `PayloadHash` | `string` / `nvarchar(64)` | No | `""` / no SQL default | SHA-256 of exact signed raw text; immutable; raw payload absent. Example: `64 uppercase hex characters`. |
-| `FactsJson` | `string` / `nvarchar(max)` | No | `""` / no SQL default | Curated ProviderFacts JSON or literal JSON null; immutable. Example: `financial facts for 6500 eur, or null text`. |
-| `State` | `string` / `nvarchar(40)` | No | `"Pending"` / no SQL default | Mutable receipt processing classification. Example: `Pending, Processing, Completed, Ignored or Review`. |
-| `Reason` | `string?` / `nvarchar(100)` | Yes | `null` / no SQL default | Mutable ignored/review/fault classification. Example: `null or financial_facts_mismatch`. |
-| `LeaseToken` | `Guid?` / `uniqueidentifier` | Yes | `null` / no SQL default | Mutable random inbox fencing token. Example: `worker GUID, then null`. |
-| `LeaseUntil` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | Mutable inbox claim deadline. Example: `2026-10-23T10:07:00Z`. |
-| `DeliveryAttempts` | `int` / `int` | No | `0` / no SQL default | Mutable count of local claims, not webhook HTTP delivery count. Example: `1; 2 after reclaim`. |
-| `CompletedAt` | `DateTimeOffset?` / `datetimeoffset` | Yes | `null` / no SQL default | Local worker acknowledgement time; also used for review/ignored completion. Example: `2026-10-23T10:05:02Z`. |
-
-### FulfillmentHandoffs / FulfillmentHandoff
-
-Created only in the atomic financial-verification transaction. Every tracked modification/deletion is rejected. It has no lease or completion fields and no implemented consumer. Its default string is a CLR initializer, not a SQL default or a SQL allowed-state check.
-
-| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
-| --- | --- | --- | --- | --- |
-| `Id` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Durable handoff identity; immutable. Example: `handoff GUID`. |
-| `AttemptId` | `Guid` / `uniqueidentifier` | No | `Guid.Empty` / no SQL default | Required unique attempt FK; immutable. Example: `A`. |
-| `OrderId` | `int` / `int` | No | `0` / no SQL default | Required unique order FK; immutable. Example: `123`. |
-| `Kind` | `string` / `nvarchar(60)` | No | `"FulfillVerifiedPaymentV1"` / no SQL default | Versioned downstream instruction; immutable. Example: `FulfillVerifiedPaymentV1`. |
-| `State` | `string` / `nvarchar(40)` | No | `"BlockedAwaitingA5"` / no SQL default | Blocked contract state; immutable in this implementation. Example: `BlockedAwaitingA5`. |
-| `CreatedAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Local financial-commit preparation time; immutable. Example: `2026-10-23T10:05:01Z`. |
-
-### CheckoutControls / CheckoutControl
-
-The migration seeds the single disabled/paused row. Administrative updates and verifier pauses mutate it under the shared SQL lock and append audit history. Revision 0 has no seeded audit row. There is no control-row navigation relationship to audit records.
-
-| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
-| --- | --- | --- | --- | --- |
-| `Id` | `int` / `int` | No | `1` / no SQL default | Singleton PK; never database-generated; only 1 permitted. Example: `1`. |
-| `NewFlowEnabled` | `bool` / `bit` | No | `false` / no SQL default | Mutable SQL rollout flag. Example: `false`. |
-| `StartsPaused` | `bool` / `bit` | No | `true` / no SQL default | Mutable SQL emergency pause flag. Example: `true`. |
-| `Revision` | `long` / `bigint` | No | `0` / no SQL default | Mutable compare-under-lock version; increments per change. Example: `0 initially, then 1`. |
-| `ChangedBy` | `string` / `nvarchar(100)` | No | `"migration"` / no SQL default | Mutable last actor string. Example: `migration, numeric actor or payment-verifier`. |
-| `ChangedAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Mutable last-change time. Example: `2026-10-23T00:00:00Z seed`. |
-
-### CheckoutControlAudits / CheckoutControlAudit
-
-Written by `UpdateControlAsync` or `Pause` in the same transaction as the control change. All persisted members are immutable through guarded save paths, and deletion is rejected. It preserves the resulting flags, actor, reason and revision independently of the mutable singleton.
-
-| Field | CLR / SQL type | SQL null | CLR initializer or initial value / SQL generation | Meaning and example |
-| --- | --- | --- | --- | --- |
-| `Id` | `long` / `bigint` | No | `0` / IDENTITY(1,1) | SQL-generated append-only audit identity. Example: `1`. |
-| `Revision` | `long` / `bigint` | No | `0` / no SQL default | Unique control revision represented by this immutable history row. Example: `1`. |
-| `NewFlowEnabled` | `bool` / `bit` | No | `false` / no SQL default | Immutable copy of resulting rollout flag. Example: `false`. |
-| `StartsPaused` | `bool` / `bit` | No | `false` / no SQL default | Immutable copy of resulting pause flag. Example: `true`. |
-| `Actor` | `string` / `nvarchar(100)` | No | `""` / no SQL default | Immutable change actor string. Example: `42 or payment-verifier`. |
-| `Reason` | `string` / `nvarchar(250)` | No | `""` / no SQL default | Immutable human/automatic reason. Example: `financial_facts_mismatch`. |
-| `ChangedAt` | `DateTimeOffset` / `datetimeoffset` | No | `default(DateTimeOffset)` / no SQL default | Immutable local change time. Example: `2026-10-23T10:05:01Z`. |
-
-
-
-### Existing table additions and preserved context
-
-| Table/field | CLR / SQL; nullability; SQL default | Meaning and write path |
-| --- | --- | --- |
-| `Orders.CheckoutAttemptId` | `Guid?` / `uniqueidentifier`; nullable; no SQL default | Optional restricted FK to the durable attempt. Null for historical/legacy records; new readiness writes A. Unique among nonnull rows. Tracked protocol-identity changes rejected after insertion. |
-| `Orders.PaymentFlowVersion` | `int` / `int`; nonnull; **SQL default 0** | Existing rows/old-style inserts remain legacy version 0. New service explicitly writes 1. No new SQL check restricts this column to 0/1; current binding requires 1. Tracked changes rejected. |
-| `InventoryReservations.CheckoutAttemptId` | `Guid?` / `uniqueidentifier`; nullable; no SQL default | Optional restricted attempt FK. Null means legacy ownership; nonnull enables one hold per attempt/variant. It is not added to the context's snapshot-immutability switch; workflow/token/binding checks govern its use. |
-
-Existing hold `Id:int`, `ProductVariantId:int`, `Quantity:int`, required `PaymentIntentId:nvarchar(256)`, `ExpiresAt:datetimeoffset`, `Status:nvarchar(50)` enum conversion and inherited timestamps remain. Existing variant FK/cascade and provider/status plus status/expiry indexes remain. Stock counters live on existing `InventoryItems`; reservation/release write ledger rows on existing `InventoryTransactions`. These are not new payment tables.
-
-Existing `Orders.Subtotal`, nullable `ShippingPrice`/`Total` (`decimal(18,2)`), currency, snapshot provenance/state, address and item snapshots remain the financial-order context. `CaptureMoneySnapshot` and `CK_Orders_MoneySnapshot` retain their existing nonnegative/equality/provenance rules. The durable migration does not edit that earlier migration or invent historical money.
-
-### Primary keys, foreign keys and delete behavior
-
-Each new table has its conventional named primary key: `PK_CheckoutSessions`, `PK_CheckoutPaymentAttempts`, `PK_PaymentInbox`, `PK_FulfillmentHandoffs`, `PK_CheckoutControls`, `PK_CheckoutControlAudits`. Receipt/audit IDs are SQL `bigint IDENTITY(1,1)`; session/attempt/handoff keys are GUIDs; control ID is never generated and must be 1.
-
-| Exact added foreign key | Child → parent key | Optional? / delete action |
-| --- | --- | --- |
-| `FK_CheckoutSessions_Orders_OrderId` | `CheckoutSessions.OrderId` → `Orders.Id` | Nullable / Restrict |
-| `FK_CheckoutPaymentAttempts_CheckoutSessions_CheckoutId` | `CheckoutPaymentAttempts.CheckoutId` → `CheckoutSessions.Id` | Required / Restrict |
-| `FK_Orders_CheckoutPaymentAttempts_CheckoutAttemptId` | `Orders.CheckoutAttemptId` → `CheckoutPaymentAttempts.Id` | Nullable / Restrict |
-| `FK_InventoryReservations_CheckoutPaymentAttempts_CheckoutAttemptId` | `InventoryReservations.CheckoutAttemptId` → `CheckoutPaymentAttempts.Id` | Nullable / Restrict |
-| `FK_FulfillmentHandoffs_CheckoutPaymentAttempts_AttemptId` | `FulfillmentHandoffs.AttemptId` → `CheckoutPaymentAttempts.Id` | Required / Restrict |
-| `FK_FulfillmentHandoffs_Orders_OrderId` | `FulfillmentHandoffs.OrderId` → `Orders.Id` | Required / Restrict |
-
-The EF/migration `Restrict` behavior emits SQL Server `ON DELETE NO ACTION` in the retained generated SQL. It keeps linked evidence from disappearing through a parent cascade. It does not by itself prohibit deleting an unreferenced row or editing its business fields; application guards provide additional policy. There are no new user, event, provider, control-audit or JSON-purchase foreign keys.
-
-### Every added index
-
-| Exact index name | Columns and uniqueness | Purpose/filter |
-| --- | --- | --- |
-| `IX_CheckoutSessions_OwnerId_RequestKey` | `(OwnerId,RequestKey)`, unique | One logical start per owner/key. No filter. |
-| `IX_CheckoutSessions_OrderId` | `OrderId`, unique | At most one checkout per linked order; `[OrderId] IS NOT NULL`. |
-| `IX_CheckoutSessions_State_ExpiresAt` | `(State,ExpiresAt)`, nonunique | Lifecycle/expiry scan. |
-| `IX_CheckoutPaymentAttempts_CheckoutId` | `CheckoutId`, unique | Version 1 allows one attempt per session. |
-| `IX_CheckoutPaymentAttempts_ProviderKey` | `ProviderKey`, unique | Stable create-operation identity, globally unique within this table rather than account-qualified. |
-| `IX_CheckoutPaymentAttempts_ProviderAccount_LiveMode_PaymentIntentId` | `(ProviderAccount,LiveMode,PaymentIntentId)`, unique | One local association in that provider context; `[PaymentIntentId] IS NOT NULL`. |
-| `IX_PaymentInbox_ProviderAccount_EventId` | `(ProviderAccount,EventId)`, unique | Receipt uniqueness; mode is stored/checked but is not part of this index. |
-| `IX_PaymentInbox_State_LeaseUntil` | `(State,LeaseUntil)`, nonunique | Claim/reclaim scan. |
-| `IX_FulfillmentHandoffs_AttemptId` | `AttemptId`, unique | At most one handoff per attempt. |
-| `IX_FulfillmentHandoffs_OrderId` | `OrderId`, unique | At most one handoff per order. |
-| `IX_CheckoutControlAudits_Revision` | `Revision`, unique | One audit row per recorded control revision. |
-| `IX_Orders_CheckoutAttemptId` | `CheckoutAttemptId`, unique | At most one order per attempt; `[CheckoutAttemptId] IS NOT NULL`. |
-| `IX_InventoryReservations_CheckoutAttemptId_ProductVariantId` | `(CheckoutAttemptId,ProductVariantId)`, unique | One saved hold per attempt/variant, regardless of hold state; `[CheckoutAttemptId] IS NOT NULL`. |
-
-That is 13 added indexes, 11 unique and two nonunique. Filters preserve legacy null associations; they do not filter only active holds. No independent `LeaseToken` uniqueness or SQL financial-completion constraint is added.
-
-### Check constraints and what SQL does not prove
-
-| Added check | Exact expression | Meaning |
-| --- | --- | --- |
-| `CK_Checkout_Version` | `[FlowVersion] = 1` | Only the implemented session flow version. |
-| `CK_CheckoutAttempt_Amount` | `[AmountMinor] > 0 AND [AmountMinor] <= 99999999` | Positive bounded expected minor amount. |
-| `CK_CheckoutControl_Singleton` | `[Id] = 1` | Only singleton control key 1. |
-
-SQL column nullability and lengths are also constraints, but they do not validate all strings, allowed lifecycle values, hash contents, JSON schema, email ownership, matching currency, exact captured money, mutual checkout/order links or hold backing. There is no SQL enum/check for every string state and no trigger implementing `BoundAsync`. These remain service/context invariants checked at financial-use boundaries. The earlier order-money check is preserved, not added a second time by this migration.
-
-### Exact tracked-write immutability sets
-
-| Entity | Immutable after insert through guarded tracked saves | Set-once/progress fields |
-| --- | --- | --- |
-| `CheckoutSession` | `OwnerId`, `BuyerEmail`, `RequestKey`, `RequestHash`, `PurchaseJson`, `PurchaseHash`, `FlowVersion`, `CreatedAt`, `ExpiresAt` | `State`, `ReviewReason`, `OrderId` track workflow. Primary key identity follows EF key rules. Deletion rejected. |
-| `CheckoutPaymentAttempt` | `CheckoutId`, `AmountMinor`, `Currency`, `ProviderAccount`, `LiveMode`, `ProviderKey` | Once nonnull: `PaymentIntentId`, `FirstCreateAt`, `CreateDeadline`, `VerifiedAt`, `VerifiedEventId`, `VerifiedFactsHash` cannot change/clear. `LeaseToken`, `LeaseUntil` mutable. Deletion rejected. |
-| `PaymentInbox` | `ProviderAccount`, `EventId`, `EventType`, `ApiVersion`, `LiveMode`, `ReceivedAt`, `PayloadHash`, `FactsJson` | `State`, `Reason`, `LeaseToken`, `LeaseUntil`, `DeliveryAttempts`, `CompletedAt` mutable. Deletion rejected. |
-| `FulfillmentHandoff`, `CheckoutControlAudit` | Every tracked modification and deletion rejected | No current mutable processing contract. |
-| `CheckoutControl` | Singleton/check constraints; no new snapshot guard preventing ordinary field edits | Service controls locking/revision/audit policy. Direct context/SQL writers are not automatically turned into audited service calls. |
-| Existing `Order` | Added immutable `PaymentFlowVersion`, `CheckoutAttemptId`; existing money fields remain protected | Status can change through authorized protocol; deeper order/item/address/provider consistency is checked by `BoundAsync`. |
-
-### Migration preservation and evidence
-
-The additive migration marks existing orders as version 0 by the new column default and leaves new references null. It seeds closed controls without seeding a revision-0 audit. It contains no raw financial event import or legacy payment adoption. Its generated Designer and modified snapshot match the same six entities, 62 fields, three existing-table additions, six new foreign keys, 13 indexes and three new check constraints. Generated `Down` is the structural inverse, not the recommended rollback.
-
-Recorded upgrade/fresh validation and synthetic legacy preservation are described in the [test evidence](#what-the-recorded-full-run-established). No database operation was performed to create this article.
-
-## Appendix D. Implementation coverage matrix
-
-The pre-draft inventory was built from the current commit diffs and declarations in the original backend/frontend checkouts. It covers all 26 backend implementation files and 14 frontend implementation/correction files: **31 production files and nine test files**. The additional route and Router test are explicitly identified as local changes on top of the frontend baseline. Generated migration/model metadata is explicitly identified rather than treated as an unexplained business class. Unchanged supporting sources are indexed next.
+The source inventory covers 26 backend files and 14 frontend files across the implementation and local routing correction. That is **31 production files and nine test files**. The generated migration, Designer and EF model snapshot are listed separately so you can find their metadata without mistaking generated methods for checkout logic.
 
 | Repository / exact changed source path | Change | Type/member coverage | Document section |
 | --- | --- | --- | --- |
@@ -1513,8 +1962,8 @@ The pre-draft inventory was built from the current commit diffs and declarations
 | frontend [`src/app/features/user-area/checkout/checkout-payment/checkout-payment.component.ts`][f-payment] | Modified | State, lifecycle, sequential submit, polling, resume/cancel, validity and retained Elements helpers | [Reference](#modified-frontend-components-and-templates) |
 | frontend [`src/app/features/user-area/checkout/checkout-payment/checkout-payment.component.html`][f-payment-html] | Modified | Disabled submit, live status, saved total, resume/cancel | [Reference](#template-and-stripe-elements-behavior) |
 | frontend [`src/app/features/user-area/checkout/checkout-review/checkout-review.component.ts`][f-review] | Modified | ngOnInit subscription cleanup; createPaymentIntent now advances only | [Reference](#review-only-advances-to-the-payment-step) |
-| frontend [`src/app/features/user-area/checkout/checkout-success/checkout-success.component.ts`][f-success] | Modified | Signals/route/service/subscription, refresh and lifecycle | [Reference](#status-component-and-a-routing-limitation) |
-| frontend [`src/app/features/user-area/checkout/checkout-success/checkout-success.component.html`][f-success-html] | Modified | Server-derived message, manual refresh and order links | [Reference](#status-component-and-a-routing-limitation) |
+| frontend [`src/app/features/user-area/checkout/checkout-success/checkout-success.component.ts`][f-success] | Modified | Signals/route/service/subscription, refresh and lifecycle | [Reference](#status-component-and-reload-safe-routing) |
+| frontend [`src/app/features/user-area/checkout/checkout-success/checkout-success.component.html`][f-success-html] | Modified | Server-derived message, manual refresh and order links | [Reference](#status-component-and-reload-safe-routing) |
 | backend [`Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs`][t-sql] | Added test | SQL fixture/attributes, provider/clock/auth doubles and contract evidence | [Reference](#failure-scenarios-and-test-evidence) |
 | backend [`Main/Applications/Lili.Shop.Tests/Services/UnsafeCheckoutRegressionA4Tests.cs`][t-unsafe] | Added test | Retired endpoints and two provider-ID-only regression cases | [Reference](#failure-scenarios-and-test-evidence) |
 | backend [`Main/Applications/Lili.Shop.Tests/Services/OrderMoneySnapshotA3Tests.cs`][t-money] | Modified test | Changed delayed-legacy-completion assertion retains money checks and rejects unsafe mutation | [Reference](#appendix-e-source-and-test-index) |
@@ -1522,20 +1971,22 @@ The pre-draft inventory was built from the current commit diffs and declarations
 | frontend [`src/app/features/user-area/checkout/checkout-payment/checkout-payment.a4.spec.ts`][t-sequence] | Added test | Historical pending-preparation sequencing regression | [Reference](#read-the-rendered-button-test) |
 | frontend [`src/app/features/user-area/checkout/checkout-payment/checkout-payment.rendered-a4.spec.ts`][t-rendered] | Added test | Actual template and synthetic window.Stripe states | [Reference](#read-the-rendered-button-test) |
 | frontend [`src/app/features/user-area/checkout/checkout-review/checkout-review.component.spec.ts`][t-review] | Modified test | No provider call when advancing review | [Reference](#review-only-advances-to-the-payment-step) |
-| frontend [`src/app/features/user-area/checkout/checkout-success/checkout-success.component.spec.ts`][t-success] | Modified test | Server-only status, missing identity/reload/error cases | [Reference](#status-component-and-a-routing-limitation) |
+| frontend [`src/app/features/user-area/checkout/checkout-success/checkout-success.component.spec.ts`][t-success] | Modified test | Server-only status, missing identity/reload/error cases | [Reference](#status-component-and-reload-safe-routing) |
 
-The local correction adds these two coverage entries:
+The two additional local routing entries complete that inventory:
 
 | Repository / exact changed source path | Change | Type/member coverage | Document section |
 | --- | --- | --- | --- |
 | frontend `src/app/features/user-area/checkout/checkout.routes.ts` | Modified local correction | `CHECKOUT_ROUTES`: remove obsolete state-dependent child guard; parent authentication unchanged | [Current source](#routing-correction-source-note) |
 | frontend `src/app/features/user-area/checkout/checkout.routes.spec.ts` | Added local test | Production parent/lazy child routes, real Router/status service, modeled reload, authority and anonymous cases | [Evidence](#router-integration-evidence-for-the-status-route) |
 
-Every added production type has a row in the type map and a field/member reference. Every behavior-relevant modified production member is covered by the integration/component tables and linked tutorial mechanism. Trivial imports, encoding/BOM and comment edits are grouped as nonbehavioral. Coverage describes current code and explicitly identifies the unimplemented fulfillment boundary.
+The type and member tables cover the added production types, their fields and the behavior-relevant changes to existing types. Simple import, encoding and comment changes share the entry for their file. The coverage records what was implemented in the inspected version. It supplies no fulfillment consumer.
 
-## Appendix E. Source and test index
+<a id="appendix-e-source-and-test-index"></a>
 
-The coverage matrix above is the complete changed-file source index. All its links use verified available commits containing the documented code, rather than an older implementation. The following supporting sources supply context; the locally changed routing pair is clearly distinguished from unchanged baseline sources:
+## Supporting sources and test evidence
+
+The changed-file table above is the complete implementation index. These additional sources supply unchanged supporting behavior or identify local files for which a new commit link was unavailable:
 
 | Source | Why it was read |
 | --- | --- |
@@ -1549,13 +2000,13 @@ The coverage matrix above is the complete changed-file source index. All its lin
 | Frontend [`src/app/core/services/basket.service.ts`][f-basket] | Existing basket deletion, local cleanup and cross-tab limits. |
 | Frontend [`src/app/core/helpers/stripe-utils.ts`][f-stripe] | `window.Stripe` prerequisite and rendered-test double boundary. |
 
-Test support types `A4SqlFactAttribute`, `A4SqlTheoryAttribute`, `TestClock`, `ProviderDouble` and `A4AuthHandler` belong to the SQL test fixture, not the production type list. They gate the dedicated SQL environment, control elapsed business time, model provider idempotency/faults and authenticate local HTTP tests. The test-only `TextFieldStub` leaves the actual payment template in place. None is a production operator tool or real provider integration.
+The SQL fixture's `A4SqlFactAttribute` and `A4SqlTheoryAttribute` select the dedicated database tests. `TestClock` controls elapsed business time. `ProviderDouble` simulates provider identity and faults. `A4AuthHandler` authenticates local HTTP tests. The browser test's `TextFieldStub` substitutes for the shared input while leaving the real payment template in place. These types do not belong to shipping code or an operator tool.
 
-`OrderMoneySnapshotA3Tests.DelayedLegacyCompletionStopsBeforeStatusAndFulfillmentButCapturedOrderKeepsItsMoney` was modified to expect rejection of the removed provider-ID-only completion authority while retaining saved-money assertions. It is not counted as an additional independent successful payment integration. The exact prior regression logs and current test sources serve different purposes.
+`OrderMoneySnapshotA3Tests.DelayedLegacyCompletionStopsBeforeStatusAndFulfillmentButCapturedOrderKeepsItsMoney` changed its expectation when provider-ID-only completion was removed. It still checks that existing order money is preserved. Count it as the historical regression it is. It provides no independent successful provider integration. [Money-snapshot test source][t-money]
 
-### Retained local validation artifacts
+### Machine-local validation artifacts
 
-The inspected local context includes `A4_DESIGN.md`, `A4_IMPLEMENTATION_REPORT.md`, the implementation patches and `A4_artifacts/`. These machine-local files are not invented remote links or promised contents of the article repository. The report established a recorded run; current source, migration, tests and artifact hashes were separately checked for this guide.
+The article drew on `A4_DESIGN.md`, `A4_IMPLEMENTATION_REPORT.md`, implementation patches and `A4_artifacts/`. The implementation report describes a recorded run. The article separately checked code, migrations, tests and fingerprints. The following paths identify retained local evidence and do not imply that these files are published in the article repository.
 
 | Relative retained artifact | Evidence used |
 | --- | --- |
@@ -1569,19 +2020,17 @@ The inspected local context includes `A4_DESIGN.md`, `A4_IMPLEMENTATION_REPORT.m
 | `A4_artifacts/logs/migration-model-check.log`, `sql-final-schema-controls.log`, `sql-close-test-admission.log` | Model consistency, inspected schema and closed test admission. |
 | `A4_artifacts/helpers/vitest.config.mjs`, `runtime_services.py` | Recorded runner workaround and isolated API/Redis/signing prerequisites. These helpers are not part of the product API. |
 
-### Local routing-correction evidence
+The separate route-correction report retained `router-before-final-fixture.log`, `router-after-final-fixture.log`, `checkout-related.log` and `frontend-production-build.log` with command, time and exit details, plus the patch and before/after hashes. Those logs are outside the original 411/281 totals.
 
-The separate retained routing evidence includes `router-before-final-fixture.log`, `router-after-final-fixture.log`, `checkout-related.log` and `frontend-production-build.log`, each with command/time/exit metadata. The code patch and before/after source hashes are retained with that correction's local report. They are not remote artifacts or additions to the original 411/281 totals.
+### Framework and provider references
 
-### Primary framework and provider references
+The Stripe references explain key retention, delivery semantics and currency units. Microsoft's references explain SQL lock hints and the need for an explicit EF transaction around conditional bulk updates. Angular's reference explains the testing API used by the local route fixture. The pinned application files determine LiliShop's behavior. [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests) · [Stripe webhooks](https://docs.stripe.com/webhooks) · [Stripe currency units](https://docs.stripe.com/currencies) · [EF updates and transaction boundaries](https://learn.microsoft.com/en-us/ef/core/saving/execute-insert-update-delete) · [SQL Server locking hints](https://learn.microsoft.com/en-us/sql/t-sql/queries/hints-transact-sql-table) · [Angular routing tests](https://angular.dev/guide/routing/testing)
 
-LiliShop behavior in this article comes from the pinned source. External rules were checked against primary documentation: [Stripe idempotent requests](https://docs.stripe.com/api/idempotent_requests), [Stripe webhooks](https://docs.stripe.com/webhooks), [Stripe currency units](https://docs.stripe.com/currencies), [Microsoft EF conditional/bulk updates and transaction boundaries](https://learn.microsoft.com/en-us/ef/core/saving/execute-insert-update-delete), and [Microsoft SQL Server locking hints](https://learn.microsoft.com/en-us/sql/t-sql/queries/hints-transact-sql-table). The routing fixture uses the APIs described in [Angular routing tests](https://angular.dev/guide/routing/testing), while the application route and authority decisions come from LiliShop source. Provider retention and framework locking explain the chosen policies; they do not prove that the unexercised Stripe sandbox integration works.
+### How far the article's evidence reaches
 
-### Documentation validation boundary
+The original author checked the paths and available commit links, source excerpts, fields, keys, indexes, Markdown fences, anchors, JSON examples, example totals and diagram relationships. For the uncommitted route and test they used exact paths and byte hashes. They structurally reviewed the Mermaid diagrams but had no installed renderer available for a visual check. The later route tests, checkout-related frontend tests and production build were run as reported. The earlier full suites were not rerun for that correction. It involved no migration/reset, background job or provider operation.
 
-The article's source paths, available commit links, extracted source excerpts, field/index/foreign-key coverage, Markdown fences, internal anchors, JSON examples, numerical agreement and diagram relationships were checked against the inventory. Current uncommitted route/test references use exact paths and hashes rather than a stale or invented commit permalink. The later Router/related frontend tests and production build were executed as reported above; the earlier full suites were not rerun. No database migration/reset, background job or provider operation was executed for this correction. Mermaid diagrams were structurally reviewed; no renderer was available in the inspected installed tools, so visual rendering was not performed.
-
-The remaining evidence limits are the unexercised real Stripe sandbox/delivery/SCA paths, unmeasured production capacity, missing safe fulfillment consumer and the absence of a real provider/browser end-to-end run for the routing correction. The article preserves those limits as part of the implemented design rather than describing future work as complete.
+The outstanding limits for this version are real Stripe sandbox delivery and SCA, production capacity, a safe fulfillment consumer, and an actual browser-to-provider end-to-end run of the corrected route. Later evidence belongs to the companion article and its own source version.
 
 [b-records]: https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Domain/Entities/Checkout/CheckoutRecords.cs
 [b-protocol]: https://github.com/jahanalem/LiliShop-backend-dotnet/blob/5d463095031b0164710e8e0167a238d070993fca/Main/LiliShop.Infrastructure/Checkout/CheckoutProtocol.cs
@@ -1630,6 +2079,167 @@ The remaining evidence limits are the unexercised real Stripe sandbox/delivery/S
 [t-rendered]: https://github.com/jahanalem/LiliShop-frontend-angular/blob/2f1d07ccda915567a59f0657f9d15741d2cb18e4/src/app/features/user-area/checkout/checkout-payment/checkout-payment.rendered-a4.spec.ts
 [t-review]: https://github.com/jahanalem/LiliShop-frontend-angular/blob/2f1d07ccda915567a59f0657f9d15741d2cb18e4/src/app/features/user-area/checkout/checkout-review/checkout-review.component.spec.ts
 [t-success]: https://github.com/jahanalem/LiliShop-frontend-angular/blob/2f1d07ccda915567a59f0657f9d15741d2cb18e4/src/app/features/user-area/checkout/checkout-success/checkout-success.component.spec.ts
+
+<a id="field-lifecycle"></a>
+# Appendix B · Field lifecycle reference
+
+Suppose you find `AmountMinor=6500` on a payment attempt, but `VerifiedAt` is null. Has the customer paid? SQL can already tell you the agreed price. It cannot yet tell you that LiliShop verified a payment. Those two fields get their values in different transactions, sometimes minutes apart.
+
+### Follow order 123 one commit at a time
+
+The customer buys two units at 30 EUR each and chooses 5 EUR shipping. Read each row as the answer to one question: **If the app stopped here, what would the next instance find in SQL?**
+
+| Transaction that just committed | What SQL now holds for this purchase |
+|---|---|
+| **1. Save the purchase** · `StartAsync` | `CheckoutSessions` holds the buyer, request key, request hash, priced purchase and its hash. The session is `Preparing`, expires in 20 minutes and has no `OrderId` yet. In the same commit, `CheckoutPaymentAttempts` gets its own ID, the checkout link, `AmountMinor=6500`, `Currency="eur"`, account, mode and stable `ProviderKey`. `PaymentIntentId` and `VerifiedAt` are null. |
+| **2. Claim preparation** · `PrepareAsync` | The attempt gets a new `LeaseToken` and a two-minute `LeaseUntil`. Before the first create call, it also gets `FirstCreateAt` and a `CreateDeadline` 23 hours later. The SQL lock ends at commit. A crash here can leave all four fields populated even if Stripe never received a request. |
+| **3. Save the Stripe ID** · `PrepareAsync` | After the network call, the worker checks its token, deadline and the returned payment facts. It saves the real `PaymentIntentId`, here `pi_example65`. The lease stays on the attempt. The order can still be missing. |
+| **4. Reserve stock and create the order** · `PrepareAsync` | The worker checks the lease again. It reserves both units, links the holds and order to the attempt, and creates pending order `123` with `PaymentFlowVersion=1`. The session gets `OrderId=123` and becomes `Ready`. This commit clears the preparation lease and the session’s review reason. If reserving a line fails, the stock and order writes roll back together. The Stripe ID from step 3 survives. |
+| **5. Store Stripe’s receipt** · `ReceiveAsync` | For an ordinary signed success event, `PaymentInbox` gets the event ID, account, type, API version, mode, `ReceivedAt`, raw-text hash and selected payment facts. Its state is `Pending` and `DeliveryAttempts=0`. The endpoint can now return HTTP 200. Order `123` can still be `Pending`. |
+| **6. Claim the receipt** · `ClaimAsync` | The inbox row becomes `Processing`. It gets its own `LeaseToken` and `LeaseUntil`, and `DeliveryAttempts` rises to 1. A later reclaim replaces this token and increments the count again. The count measures worker claims, even if Stripe sent just one HTTP request. |
+| **7. Record verified money** · `ApplyAsync` | Once the worker matches the 6500 cents requested and received, the currency, account, mode, metadata, saved order and active holds, it sets `VerifiedAt`, `VerifiedEventId` and `VerifiedFactsHash` on the attempt. The session becomes `PaymentVerified`, the order becomes `PaymentReceived`, and one `BlockedAwaitingA5` handoff links the attempt and order. All of these writes commit together. The inbox row can still be `Processing`. |
+| **8. Acknowledge the receipt** · `AcknowledgeAsync` | For this success, the worker sets the inbox state to `Completed`, writes `CompletedAt` and clears the inbox lease. The two units remain reserved. The handoff still awaits a fulfillment worker. |
+
+Between steps 4 and 5, the customer’s browser can receive a client secret and confirm the payment with Stripe. You will find no client-secret column to inspect afterward. To check the outcome, follow the order’s `CheckoutAttemptId` to the attempt and look for the evidence written at step 7.
+
+### Three timestamps that answer different questions
+
+| Field | Question it answers |
+|---|---|
+| `PaymentInbox.ReceivedAt` | When did LiliShop receive the signed event it saved? |
+| `CheckoutPaymentAttempts.VerifiedAt` | When did LiliShop verify that the money belonged to this purchase? |
+| `PaymentInbox.CompletedAt` | When did a worker finish classifying this receipt? A matching decline can have a completion time too. |
+
+If `VerifiedAt` has a value but `CompletedAt` is null, check the inbox state. A worker may have stopped between steps 7 and 8. After its lease expires, another worker can check the saved facts and handoff, then acknowledge the receipt. The order keeps its original verification evidence.
+
+### Where controls and older orders fit
+
+The migration `20261023053141_A4_DurableCheckout` creates the shared `CheckoutControls` row before any customer starts a purchase. It begins with `Id=1`, `NewFlowEnabled=false`, `StartsPaused=true` and `Revision=0`. An admin change or verifier pause updates that row and inserts a `CheckoutControlAudits` row in the same transaction. The control row answers “What is allowed now?” The audit row preserves who made that change, when and why.
+
+For an older order, `Orders.PaymentFlowVersion=0` and a null `Orders.CheckoutAttemptId` are expected. Older reservations also keep a null `InventoryReservations.CheckoutAttemptId`. For order `123`, both the order and its holds get their attempt links in step 4. Releasing an unverified hold later changes its status to `Released` and keeps that link, so you can still trace which purchase reserved the units.
+
+The seven tables that follow in the file give the first write, later changes and clearing rules for all 62 fields in the six new tables and all three columns added to existing tables.
+
+Read the first-write column as **the first transaction that makes the meaningful value durable**. A nullable field can exist with `NULL` from the moment the row is inserted. “Fixed” below means fixed on LiliShop's guarded write paths. The [SQL dictionary](#appendix-c-complete-database-reference) gives each field's exact CLR type, SQL type, length, nullability and initializer, including cases where SQL itself allows more than the service does.
+
+### CheckoutSessions · The purchase agreement
+
+| Field | First meaningful write | Later change or clearing | What the field lets you establish |
+|---|---|---|---|
+| `Id` | Start generates the checkout GUID. | Fixed. | Which saved purchase to resume, inspect or confirm. |
+| `OwnerId` | Start copies the numeric authenticated owner. | Fixed. | Which buyer may use this checkout, and whose request-key namespace applies. |
+| `BuyerEmail` | New start reads the verified, nonblank email from the user row. | Fixed. | Which buyer email the order must still carry. |
+| `RequestKey` | Start saves the GUID supplied by the browser. | Fixed. | Whether two requests by this owner mean one logical start. |
+| `RequestHash` | Start saves the hash computed from the normalized request before the SQL transaction. | Fixed. | Whether a replay changed the address, delivery, basket reference or lines. |
+| `PurchaseJson` | Start serializes the server-priced `PurchaseSnapshot`. | Fixed. | The original price, address, lines, shipping and currency if the catalog changes. |
+| `PurchaseHash` | Start hashes the exact `PurchaseJson` string. | Fixed. Binding recomputes it. | Whether the saved purchase matches the fingerprint also attached to the Stripe object. |
+| `FlowVersion` | Start inserts the entity with version 1. | Fixed. SQL requires 1. | Which checkout rules apply. |
+| `CreatedAt` | Start uses the injected UTC clock. | Fixed. | When this checkout was created and how to order recent review samples. |
+| `ExpiresAt` | Start fixes the local expiry at `Now.AddMinutes(20)`. | Fixed. Holds copy it. | The deadline shared by readiness, confirmation, first verification and reservations. |
+| `State` | Start inserts `Preparing`. | Readiness sets `Ready`. Apply can set `PaymentVerified`. Review, expiry and cancellation use the state rules in section 3. | Which operations are safe now. `Verifying` appears only in a response. |
+| `ReviewReason` | Initially null. Preparation may record uncertainty, stock failure, a deadline or mismatch. Confirmation/apply may record a mismatch. | Successful readiness or first verification clears it. Review can add a reason even to a verified session. Cancellation/expiry alone do not guarantee it is cleared. | Why a checkout stalled, or why a paid checkout needs attention. |
+| `OrderId` | Initially null. Readiness obtains an order ID on its first save, links it on its second, and commits both. | The service keeps the saved link. Binding checks it again. | Which order and items must agree with this purchase. |
+
+### CheckoutPaymentAttempts · Expected money, temporary claim and verification
+
+| Field | First meaningful write | Later change or clearing | What the field lets you establish |
+|---|---|---|---|
+| `Id` | Start generates the attempt GUID. | Fixed. | Which attempt to name in provider metadata, claims and handoff. |
+| `CheckoutId` | Start links the new attempt to the session. | Fixed and unique. | Which one checkout owns this attempt. |
+| `AmountMinor` | Start converts the snapshot total, here 65 EUR to 6500 cents. | Fixed. | How much Stripe must request and, for success, receive. |
+| `Currency` | Start copies the normalized purchase currency, here `eur`. | Fixed. | Which currency gives those 6500 units their meaning. |
+| `ProviderAccount` | Start copies the configured expected direct account. | Fixed. | Which account is allowed to supply the payment. |
+| `LiveMode` | Start copies the expected account mode. | Fixed. | Whether a test/live observation belongs to this attempt. |
+| `ProviderKey` | Start derives and stores `checkout-v1:<attempt-guid>:create`. | Fixed. Preparation reads it on retry. | Which Stripe create operation to repeat after an uncertain response. |
+| `PaymentIntentId` | Null until association commits a checked real `pi_` ID. | Set once. Later calls retrieve the known object. | Which remote object to use when the order save or HTTP response fails. |
+| `FirstCreateAt` | Null until the claim preceding the first unknown-ID create. | Set once. | That creation may already have been attempted, even if no reply came back. |
+| `CreateDeadline` | That same claim saves `Now.AddHours(23)`. | Set once. | When repeating an unknown create must stop. |
+| `LeaseToken` | Null until preparation claims the row with a new GUID. | Reclaim replaces it. Readiness, handled matching-token failures or cancellation can clear it. A crash can leave it on the row. | Whether this specific worker can still publish either preparation result. |
+| `LeaseUntil` | Same claim writes `Now.AddMinutes(2)`. | Replaced on reclaim or cleared with the token. Expiry of the time alone does not erase it. | When the worker loses permission even if the token still matches. |
+| `VerifiedAt` | Null until the first successful financial apply. | Set once. | That verification committed and subsequent release paths must preserve the holds. |
+| `VerifiedEventId` | The same apply copies the inbox event ID. | Set once, even if another success event arrives. | Which receipt first verified this attempt. |
+| `VerifiedFactsHash` | The same apply hashes the curated successful facts. | Set once. | Whether a later success reports the same facts, even under a different event ID. |
+
+### PaymentInbox · Receipt evidence and work progress
+
+| Field | First meaningful write | Later change or clearing | What the field lets you establish |
+|---|---|---|---|
+| `Id` | SQL assigns an identity when intake inserts the receipt. | Fixed. | The local work ID and oldest-eligible claim order. |
+| `ProviderAccount` | Intake uses the explicit signed account or the configured direct-account fallback. | Fixed. | The account namespace of the event ID. |
+| `EventId` | Intake saves the signed event ID. | Fixed. | Whether the same account has delivered this event before. |
+| `EventType` | Intake copies the event type, using an empty string if absent. | Fixed. | Whether this is a supported financial event or an ignored type. |
+| `ApiVersion` | Intake copies the signed API version, using an empty string if absent. | Fixed. | Whether the event matches the SDK's expected version. |
+| `LiveMode` | Intake copies the signed envelope's mode. | Fixed. | Whether test/live context agrees with settings and the attempt. |
+| `ReceivedAt` | Intake records the local receive time. | Fixed. | How long accepted evidence has been waiting. It does not sequence remote financial events. |
+| `PayloadHash` | Intake hashes the exact raw text. | Fixed, including on conflict. | Whether redelivery under the same ID changed the original signed text. |
+| `FactsJson` | Intake serializes curated facts, or stores the literal JSON text `null`. | Fixed. A later payload conflict preserves the original facts. | What the worker can verify without storing sensitive raw data. |
+| `State` | Intake inserts `Pending` or immediate `Review`. | Claim/reclaim sets `Processing`. Ack sets `Completed`, `Ignored` or `Review`. Conflicting intake can set an existing row to `Review`. | Whether to claim, reclaim, inspect or leave the receipt alone. |
+| `Reason` | Initially null on ordinary intake. An immediate review sets a reason. | Conflicting intake or apply can set a classification. Ack reads it to select the final state. | What caused review or why the event was ignored. |
+| `LeaseToken` | Null until a worker claim writes a GUID. | Replaced on reclaim, cleared on successful ack. A conflicting intake does not itself clear stored claim fields. | Whether the worker owns this receipt at apply and ack. |
+| `LeaseUntil` | Same claim writes a two-minute deadline. | Replaced on reclaim, cleared on successful ack. | When a `Processing` row becomes eligible again. |
+| `DeliveryAttempts` | Intake inserts its initial value, 0. | Increments once on each local claim, including reclaims. | How often LiliShop claimed the row. It does not count HTTP redeliveries. |
+| `CompletedAt` | Initially null. A valid worker ack supplies the local time. | A direct intake review can leave it null. A conflict after completion can leave the older timestamp in place. | When a worker last finished classifying the row. It is not a payment timestamp. |
+
+### FulfillmentHandoffs · Six fields written in the financial commit
+
+| Field | First meaningful write | Later change or clearing | What the field lets you establish |
+|---|---|---|---|
+| `Id` | Apply generates a handoff GUID. | Fixed. | Which recorded instruction this is. |
+| `AttemptId` | Apply links the verified attempt. | Fixed and unique. | That this attempt generated at most one instruction. |
+| `OrderId` | Apply links the paid order. | Fixed and unique. | That this order has at most one instruction. |
+| `Kind` | Apply inserts the initialized `FulfillVerifiedPaymentV1` value. | Fixed. | Which versioned instruction a future consumer would interpret. |
+| `State` | The row starts `BlockedAwaitingA5`. | Fixed in this implementation. | Why operations cannot count the handoff as completed fulfillment. |
+| `CreatedAt` | Apply records local time when it constructs the row. | Fixed. | How long this verified purchase has been awaiting downstream work. |
+
+### CheckoutControls · Current policy
+
+| Field | First meaningful write | Later change or clearing | What the field lets you establish |
+|---|---|---|---|
+| `Id` | Migration seeds 1. | Fixed singleton key. | Which authoritative row the protocol locks. |
+| `NewFlowEnabled` | Seed false. | Admin control update can set either value. Verifier pause preserves this flag. | Whether rollout permits the new flow. |
+| `StartsPaused` | Seed true. | Admin can change it. Automatic pause sets it true. | Whether browsers must stop starting, resuming or obtaining a fresh secret. |
+| `Revision` | Seed 0. | Each admin update or verifier pause increments it. | Whether an admin acted on the version they read. |
+| `ChangedBy` | Seed `migration`. | Admin update stores the actor ID as text. Verifier pause stores `payment-verifier`. | Who made the latest change. |
+| `ChangedAt` | Seed `2026-10-23T00:00:00+00:00`. | Each change stores its local UTC time. | When the current settings took effect. |
+
+### CheckoutControlAudits · History
+
+| Field | First meaningful write | Later change or clearing | What the field lets you establish |
+|---|---|---|---|
+| `Id` | SQL assigns an identity on each audit insert. | Fixed. | The order of audit entries. |
+| `Revision` | Admin change or verifier pause copies the new revision. | Fixed and unique. | Which exact control revision this history describes. |
+| `NewFlowEnabled` | Same transaction copies the resulting flag. | Fixed. | Whether the new flow was enabled at that point. |
+| `StartsPaused` | Same transaction copies the resulting flag. | Fixed. | Whether starts were paused at that point. |
+| `Actor` | Same transaction copies the admin actor or `payment-verifier`. | Fixed. | Who took the action, even after later changes. |
+| `Reason` | Same transaction writes the trimmed human reason or verifier reason. | Fixed. | Why the flag change occurred. |
+| `ChangedAt` | Same transaction copies the control change time. | Fixed. | When this historical change happened. |
+
+### Existing columns added by this migration
+
+| Field | First meaningful write | Later change or clearing | What the field lets you establish |
+|---|---|---|---|
+| `Orders.PaymentFlowVersion` | Migration makes existing rows version 0. SQL defaults old-style inserts to 0. Readiness creates a new-flow order with 1. | Guarded against tracked updates. | Which payment, deduction and invoice rules apply. |
+| `Orders.CheckoutAttemptId` | Existing orders remain null. Readiness saves the real attempt ID on a new order. | Guarded against tracked updates. Nonnull links are unique. | Which financial attempt supports order `123`. |
+| `InventoryReservations.CheckoutAttemptId` | Existing holds remain null. Readiness sets the attempt ID for each new hold. | Release changes hold `Status` to `Released` and keeps the link. This column has no separate tracked-immutability switch. | Which holds belong to this purchase and which the legacy workers can touch. |
+
+---
+
+## Change log
+
+1. **Merge point.** In “Evidence for individual failure scenarios,” the continuation completes the row “Verified cleanup preserves changed baskets or failed-delete identity” immediately after the opening backtick in its second column.
+2. **One-page opener.** “If you only read one page” follows the document title and precedes section 1.
+3. **Field lifecycle.** The full reference is in [Appendix B](#field-lifecycle), the last appendix in the document body. Section 10 links directly to its `field-lifecycle` anchor.
+4. **Repeated explanations replaced by cross-references.**
+
+   | Topic | Sections using a cross-reference | Full explanation |
+   |---|---|---|
+   | Webhook HTTP 200 | 1, 2.4, 3, 5.10, 5.11, 5.12, 9.4 | 6.3 and 8.1 |
+   | Client secret and proof of payment | 2.3, 5.5, 5.9, 8.2, 9.2 | 5.8 |
+   | Verified payment and blocked fulfillment | 2.5, 5.12, 8.2, 9.4 | 6.6 and 7 |
+   | SQL lock and saved lease | 5.4, 5.6, 8.2, 9.3 | 6.2 and 6.5 |
+   | IdempotencyKey and the stored ProviderKey | 3, 8.2, 9.1 | 5.6 and 6.1 |
+
+5. **Anchors.** The lifecycle heading keeps `field-lifecycle`. The [types and members reference](#appendix-f-types-and-members) now uses `appendix-f-types-and-members` throughout. The status-route reference keeps its single `status-component-and-reload-safe-routing` anchor, with all three coverage-matrix links pointing to it.
 
 
 
