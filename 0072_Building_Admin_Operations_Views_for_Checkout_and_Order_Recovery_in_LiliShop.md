@@ -831,3 +831,11 @@ Backend paths are relative to the backend repository; frontend paths to the Angu
 [f-admin-routes]: https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/admin.routes.ts
 [f-admin-html]: https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/features/admin-area/admin/admin.component.html
 [f-guard]: https://github.com/jahanalem/LiliShop-frontend-angular/blob/017892e5977651c602c79115dc56cee3609175d7/src/app/core/guards/auth.guard.ts
+
+## Follow-up on 17 December 2026
+
+SuperAdmins can call `GET /api/operations/checkouts/{id}/payment-inspection` through the backend API or Swagger. This read-only, sandbox-only lookup checks the payment linked to an eligible expired checkout and reports Stripe's status, amount received and currency. The Angular admin views still show saved records only. Payment verification, refunds, inventory changes and fulfillment require separate workflows. [Backend inspection guide](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/10f98ab0f5c158dcb8653e6a7c4b943b339fc868/Main/LiliShop.API/README.DevelopmentCheckout.md#L39-L47) · [Angular operations client](https://github.com/jahanalem/LiliShop-frontend-angular/blob/32140a5992cd38c028d8ac3e5e9354f162832e4a/src/app/core/services/operations.service.ts)
+
+Stripe captured the payment for sandbox order 60. LiliShop rejected the webhook because the signing secret did not match. The checkout later expired and released its reservations. The case remains unresolved. A separate sandbox purchase completed after the configuration was corrected, exercising the normal checkout path.
+
+In a separate regression run on 17 December, all 588 backend tests passed, including a case that used a simulated Stripe provider to check the inspection after a rejected webhook. Production payment reconciliation still needs a process to review provider and order records and approve any corrective action. [Regression case](https://github.com/jahanalem/LiliShop-backend-dotnet/blob/10f98ab0f5c158dcb8653e6a7c4b943b339fc868/Main/Applications/Lili.Shop.Tests/Services/CheckoutSqlA4Tests.cs#L376-L504)
