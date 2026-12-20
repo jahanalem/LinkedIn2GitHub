@@ -8,6 +8,11 @@ Topics include **web development**, **clean code**, and **project updates**. Fee
 ---
 ## 📚 Articles:
 
+### 73. LiliShop – Package B: Shipping and Order Management
+A practical guide to how LiliShop handles shipping, from eligibility checks and dynamic quotes to secure checkout, payment verification, packing, and dispatch. It explains the business rules and technical decisions behind the implementation, with database diagrams, algorithms, and real-world examples.
+
+[Read More](https://github.com/jahanalem/LinkedIn2GitHub/blob/main/0073_LiliShop_Package_B_Shipping_and_Order_Management_Guide_EN.md)
+
 ### 72. Building Admin Operations Views for Checkout and Order Recovery in LiliShop
 
 How read-only admin views connect checkout, payment events, saved order money, inventory completion and invoice email. Covers SQL evidence, API contracts, Angular navigation and validation limits.
